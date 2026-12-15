@@ -1,0 +1,32 @@
+---
+/** The landing page: the hero and Notes demo on the sky, then how it works, the cursor lab, the promises and the FAQ. */
+import CursorLab from '../components/home/CursorLab.astro';
+import HomeFaq from '../components/home/HomeFaq.astro';
+import HowItWorks from '../components/home/HowItWorks.astro';
+import Opening from '../components/home/Opening.astro';
+import OpenSource from '../components/home/OpenSource.astro';
+import { APP_NAME, SITE_DESCRIPTION } from '../config';
+import { HOME_FAQ } from '../data/faq';
+import Base from '../layouts/Base.astro';
+import { faqPageSchema, softwareApplicationSchema } from '../lib/jsonld';
+import '../styles/home/opening.css';
+import '../styles/home/demo.css';
+import '../styles/home/sections.css';
+
+const TITLE = `${APP_NAME}: free, open-source voice and screen agent for Mac`;
+const PATH = '/';
+const SKIP = { href: '#demo', label: 'Skip to interactive demo' };
+const schema = [softwareApplicationSchema(), faqPageSchema(HOME_FAQ, PATH)];
+---
+
+<Base title={TITLE} description={SITE_DESCRIPTION} path={PATH} schema={schema} home skip={SKIP}>
+  <Opening />
+  <HowItWorks />
+  <CursorLab />
+  <OpenSource />
+  <HomeFaq />
+</Base>
+
+<script>
+  import '../scripts/home/main';
+</script>

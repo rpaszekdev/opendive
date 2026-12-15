@@ -1,0 +1,27 @@
+---
+/**
+ * <head> part of the artwork: preloads the sky that fits the screen and names
+ * it for the stylesheets as --sky-img. On the page with the animated cursor it
+ * also preloads the cursor sprite: the page scripts read the cursor's URLs from
+ * the link marked data-cursor (data-task is the mini sprite, fetched when a
+ * script first needs it).
+ */
+import { cursorSprite, miniCursorSprite, SKY_SMALL_MAX_WIDTH, skyFull, skySmall } from './artwork';
+
+interface Props {
+  /** True on the page that animates the cursor (the landing). Other pages would fetch the sprite for nothing. */
+  cursor?: boolean;
+}
+
+const { cursor: animated = false } = Astro.props;
+const small = await skySmall();
+const [cursor, mini] = animated ? await Promise.all([cursorSprite(), miniCursorSprite()]) : [];
+const wide = `(min-width: ${SKY_SMALL_MAX_WIDTH + 1}px)`;
+const narrow = `(max-width: ${SKY_SMALL_MAX_WIDTH}px)`;
+const css = `:root{--sky-img:url("${skyFull}")}@media ${narrow}{:root{--sky-img:url("${small}")}}`;
+---
+
+<link rel="preload" as="image" href={skyFull} media={wide} fetchpriority="high" />
+<link rel="preload" as="image" href={small} media={narrow} fetchpriority="high" />
+{cursor && <link rel="preload" as="image" href={cursor} data-cursor data-task={mini} />}
+<style is:inline set:html={css} />

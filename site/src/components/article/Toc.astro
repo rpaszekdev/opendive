@@ -1,0 +1,65 @@
+---
+/**
+ * "On this page": a sticky rail beside the text on wide screens (variant "rail"),
+ * a fold at the top of the text on narrow ones (variant "fold"). Render both; CSS shows one.
+ */
+export interface TocItem {
+  readonly id: string;
+  readonly text: string;
+  /** 2 for a section, 3 for a subsection. */
+  readonly depth: number;
+}
+
+interface Props {
+  items: readonly TocItem[];
+  variant: 'rail' | 'fold';
+}
+
+const MIN_ITEMS = 2;
+const { items, variant } = Astro.props;
+const links = items.map((item) => ({ href: `#${item.id}`, text: item.text, depth: item.depth }));
+---
+
+{items.length >= MIN_ITEMS && (variant === 'rail' ? (
+  <nav class="contents" aria-label="On this page">
+    <p class="kicker">On this page</p>
+    {links.map((link) => <a href={link.href} data-depth={link.depth}>{link.text}</a>)}
+  </nav>
+) : (
+  <details class="fold">
+    <summary>On this page</summary>
+    {links.map((link) => <a href={link.href} data-depth={link.depth}>{link.text}</a>)}
+  </details>
+))}
+
+<script>
+  // Marks the section being read in the rail, and closes the fold after a jump.
+  const ACTIVE_LINE = 100;
+  const links = [...document.querySelectorAll<HTMLAnchorElement>('.contents a[href^="#"]')];
+  const targets = links.map((link) => document.getElementById(decodeURIComponent(link.hash.slice(1))));
+  let active = -1;
+  let frame = 0;
+
+  function highlight() {
+    frame = 0;
+    const passed = targets.findLastIndex((el) => el !== null && el.getBoundingClientRect().top <= ACTIVE_LINE);
+    const index = Math.max(0, passed);
+    if (index === active) return;
+    links[active]?.removeAttribute('aria-current');
+    links[index]?.setAttribute('aria-current', 'location');
+    active = index;
+  }
+  const queue = () => {
+    if (!frame) frame = requestAnimationFrame(highlight);
+  };
+
+  if (links.length > 0) {
+    addEventListener('scroll', queue, { passive: true });
+    addEventListener('resize', queue);
+    document.fonts.ready.then(queue);
+  }
+  const fold = document.querySelector<HTMLDetailsElement>('.fold');
+  fold?.addEventListener('click', (event) => {
+    if ((event.target as Element).closest('a')) fold.open = false;
+  });
+</script>

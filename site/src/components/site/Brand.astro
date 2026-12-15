@@ -1,0 +1,20 @@
+---
+/**
+ * The cursor mark and the hand-written name. On the landing page it scrolls to
+ * the top instead of reloading. The name sits in its own span so the header
+ * can fold it away when it shrinks to a pill.
+ */
+import { APP_NAME } from '../../config';
+import { brandMark } from './artwork';
+
+interface Props {
+  home: boolean;
+  /** Width and height of the mark, in px. */
+  size?: number;
+}
+
+const { home, size = 31 } = Astro.props;
+const mark = await brandMark();
+---
+
+<a class="brand" href={home ? '#top' : '/'}><img src={mark} width={size} height={size} alt="" /><span class="word">{APP_NAME}.</span></a>

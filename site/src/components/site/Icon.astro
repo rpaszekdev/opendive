@@ -1,0 +1,13 @@
+---
+/** One icon from the sprite. The page scripts build the same markup with iconHtml(). */
+import { iconHtml, type IconName } from '../../lib/icons';
+
+interface Props {
+  name: IconName;
+  class?: string;
+}
+
+const { name, class: extra = '' } = Astro.props;
+---
+
+<Fragment set:html={iconHtml(name, extra)} />

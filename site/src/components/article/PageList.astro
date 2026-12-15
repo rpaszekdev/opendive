@@ -1,0 +1,46 @@
+---
+/** A hub's pages as rows (label · title · ↗), with a search box that filters them. */
+import type { SitePage } from '../../lib/content';
+
+interface Props {
+  pages: readonly SitePage[];
+  label: string;
+}
+
+const { pages, label } = Astro.props;
+---
+
+<label class="search" hidden>
+  <span aria-hidden="true">⌕</span>
+  <input type="search" aria-label={`Search ${label}`} placeholder={`Search ${label.toLowerCase()}`} autocomplete="off" />
+</label>
+<div class="listing">
+  {pages.map((page) => (
+    <a class="story" href={page.path} data-query={`${page.entry.data.query} ${page.entry.data.description}`}>
+      <span>{page.draft ? 'Draft' : label}</span>
+      <b>{page.entry.data.title}</b>
+      <span aria-hidden="true">↗</span>
+    </a>
+  ))}
+  <p class="no-results" role="status" hidden>No matches. Try “Mac”, “local” or “Skydive”.</p>
+</div>
+
+<script>
+  // The box shows only with JavaScript, since it does nothing without it.
+  const input = document.querySelector<HTMLInputElement>('.search input');
+  if (input?.parentElement) {
+    input.parentElement.hidden = false;
+    const rows = [...document.querySelectorAll<HTMLElement>('.listing .story')];
+    const empty = document.querySelector<HTMLElement>('.no-results');
+    const filter = () => {
+      const terms = input.value.toLowerCase().trim().split(/\s+/);
+      for (const row of rows) {
+        const text = `${row.textContent} ${row.dataset.query ?? ''}`.toLowerCase();
+        row.hidden = !terms.every((term) => text.includes(term));
+      }
+      if (empty) empty.hidden = rows.some((row) => !row.hidden);
+    };
+    input.addEventListener('input', filter);
+    filter();
+  }
+</script>

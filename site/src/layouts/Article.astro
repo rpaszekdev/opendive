@@ -1,0 +1,116 @@
+---
+/**
+ * Template for every content page, on the painted sky:
+ * title block (hub · date · reading time, title, description) →
+ * contents rail | answer → comparison table → body → FAQ → sources → recipe → related → demo button.
+ */
+import { render } from 'astro:content';
+import ArticleBody from '../components/article/ArticleBody.astro';
+import CompareTable from '../components/article/CompareTable.astro';
+import Faq from '../components/article/Faq.astro';
+import RecipeLink from '../components/article/RecipeLink.astro';
+import Related from '../components/article/Related.astro';
+import Sources from '../components/article/Sources.astro';
+import Toc, { type TocItem } from '../components/article/Toc.astro';
+import { APP_NAME } from '../config';
+import { getCluster } from '../data/clusters';
+import type { SitePage } from '../lib/content';
+import { humanDate, isoDate } from '../lib/dates';
+import { articleSchema, breadcrumbSchema, faqPageSchema, type Crumb } from '../lib/jsonld';
+import type { ResolvedRelated } from '../lib/related';
+import { hubPath } from '../lib/urls';
+import '../styles/article.css';
+import Base from './Base.astro';
+
+interface Props {
+  page: SitePage;
+  related: ResolvedRelated;
+}
+
+const TOC_MAX_DEPTH = 3;
+const WORDS_PER_MINUTE = 230;
+const DEMO_HREF = '/#demo';
+const SECTION_IDS = { table: 'comparison', faq: 'faq', sources: 'sources', related: 'related' } as const;
+
+const { page, related } = Astro.props;
+const { data } = page.entry;
+const cluster = getCluster(page.cluster);
+const { Content, headings } = await render(page.entry);
+
+// "OpenDive vs X (2026): Cost, Models, EU" → the part after the colon gets the hand-written line.
+const colon = data.title.indexOf(': ');
+const [head, tail] = colon > 0 ? [data.title.slice(0, colon), data.title.slice(colon + 2)] : [data.title, ''];
+const words = (page.entry.body ?? '').split(/\s+/).filter(Boolean).length;
+const minutes = Math.max(1, Math.round(words / WORDS_PER_MINUTE));
+
+const crumbs: Crumb[] = [
+  { name: 'Home', path: '/' },
+  { name: cluster.label, path: hubPath(page.cluster) },
+  { name: data.title, path: page.path },
+];
+
+const toc: TocItem[] = [
+  ...(data.table ? [{ id: SECTION_IDS.table, text: 'At a glance', depth: 2 }] : []),
+  ...headings
+    .filter((heading) => heading.depth > 1 && heading.depth <= TOC_MAX_DEPTH)
+    .map((heading) => ({ id: heading.slug, text: heading.text, depth: heading.depth })),
+  ...(data.faq ? [{ id: SECTION_IDS.faq, text: 'Questions and answers', depth: 2 }] : []),
+  ...(data.sources ? [{ id: SECTION_IDS.sources, text: 'Sources', depth: 2 }] : []),
+  ...(related.links.length > 0 ? [{ id: SECTION_IDS.related, text: 'Related', depth: 2 }] : []),
+];
+
+const schema = [
+  breadcrumbSchema(crumbs),
+  articleSchema({
+    title: data.title,
+    description: data.description,
+    path: page.path,
+    updated: data.updated,
+    query: data.query,
+  }),
+  ...(data.faq ? [faqPageSchema(data.faq, page.path)] : []),
+];
+---
+
+<Base
+  title={data.title}
+  description={data.description}
+  path={page.path}
+  noindex={page.draft}
+  type="article"
+  modified={data.updated}
+  schema={schema}
+  bodyClass="reader"
+>
+  <div class="paper-sky" aria-hidden="true"></div>
+  <article class="story-page" data-cluster={page.cluster}>
+    <header class="mast">
+      <p class="byline">
+        <a href={hubPath(page.cluster)}>{cluster.label}</a>
+        <span>Updated <time datetime={isoDate(data.updated)}>{humanDate(data.updated)}</time></span>
+        <span>{minutes} min read</span>
+        {page.draft && <span><b class="badge-draft">Draft</b></span>}
+      </p>
+      <h1>{head}{tail && <><span class="sep">: </span><em>{tail}</em></>}</h1>
+      <p>{data.description}</p>
+    </header>
+
+    <div class="spread">
+      <Toc items={toc} variant="rail" />
+      <div class="copy">
+        <Toc items={toc} variant="fold" />
+        <ArticleBody>
+          <Content />
+          {data.table && <CompareTable slot="after-answer" table={data.table} id={SECTION_IDS.table} />}
+        </ArticleBody>
+
+        {data.faq && <Faq items={data.faq} id={SECTION_IDS.faq} />}
+        {data.sources && <Sources sources={data.sources} id={SECTION_IDS.sources} />}
+        {data.repo && <RecipeLink repo={data.repo} />}
+        <Related links={related.links} id={SECTION_IDS.related} />
+
+        <a class="btn cloud-btn bottom-demo" href={DEMO_HREF}>Try the {APP_NAME} demo →</a>
+      </div>
+    </div>
+  </article>
+</Base>

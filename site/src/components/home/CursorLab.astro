@@ -1,0 +1,28 @@
+---
+/** "A little personality.": sliders for the cursor's size and trail, and a pad to try them on. */
+import { CTA_HREF, CTA_LABEL } from '../../config';
+import Icon from '../site/Icon.astro';
+---
+
+<section class="lab" id="lab">
+  <div class="lab-body section">
+    <div class="lab-info">
+      <div class="kicker">Cursor lab</div>
+      <h2>A little <em>personality.</em></h2>
+      <p>Try a figure eight. The cursor turns as you move, and its little yellow lace follows the bend.</p>
+      <label for="size">Cursor size <output id="size-label" for="size">48 px</output></label>
+      <input id="size" type="range" min="24" max="96" step="4" value="48" />
+      <label for="length">Trail length <output id="length-label" for="length">92 px</output></label>
+      <input id="length" type="range" min="0" max="160" step="4" value="92" />
+      <p class="motion-help" hidden>Reduced motion is on. Rotation and the trail are paused.</p>
+      <div class="lab-actions">
+        <a class="btn cloud-btn" href={CTA_HREF} rel="noopener"><Icon name="Download" />{CTA_LABEL}</a>
+        <button class="plain" id="reset" type="button">Reset</button>
+      </div>
+    </div>
+    <div class="pad" tabindex="0" role="group" aria-label="Cursor playground. Move your pointer, drag, or use the arrow keys. Press Enter to click.">
+      <span>try a loop!</span>
+      <button class="pad-play" type="button" aria-label="Play a loop" title="Play a loop"><Icon name="Play" /></button>
+    </div>
+  </div>
+</section>

@@ -1,0 +1,35 @@
+---
+/**
+ * "An open-source alternative to OpenAI Skydive.": what each one does with
+ * your screen and requests, side by side. Every sentence is backed by the
+ * README (its privacy list and its comparison table); change both together.
+ */
+import { APP_NAME, LICENSE_NAME } from '../../config';
+import { brandMark } from '../site/artwork';
+import Icon from '../site/Icon.astro';
+
+const RIVAL = 'OpenAI Skydive';
+const RIVAL_SOURCE = 'https://openai.com/index/meet-skydive/';
+const COMPARISON_PATH = '/compare/opendive-vs-openai-skydive/';
+const MARK_SIZE = 36;
+const mark = await brandMark();
+---
+
+<section class="open-source section" id="open-source" aria-labelledby="open-heading">
+  <h2 id="open-heading">An open-source<br /><em>alternative to <span class="skydive-name">{RIVAL}.</span></em></h2>
+  <p class="comparison-intro">Ask {APP_NAME} to show you where to click or do the work for you. It can point, draw, click, and type in your Mac apps.</p>
+  <div class="principles">
+    <div>
+      <h3><img src={mark} width={MARK_SIZE} height={MARK_SIZE} alt="" loading="lazy" decoding="async" />{APP_NAME}</h3>
+      <!-- The default speech-to-text is a cloud service, so "stays on your Mac" means a local model and typing. -->
+      <p>Free and open source under the {LICENSE_NAME} license. Use a local model and type your requests, and <strong>your screen and requests stay on your Mac.</strong></p>
+      <p>{APP_NAME} collects no telemetry, and its timing logs stay on your Mac. If you choose a cloud model, frames go only to that provider.</p>
+    </div>
+    <div>
+      <h3>{RIVAL}</h3>
+      <p>OpenAI says Skydive does not store screen images, video or microphone audio.</p>
+      <p>If a safety check flags something, <strong>OpenAI may keep transcripts, summaries and action records.</strong> <a href={RIVAL_SOURCE} rel="noopener noreferrer">Read OpenAI’s page on Skydive</a>.</p>
+    </div>
+  </div>
+  <a class="btn cloud-btn full-comparison" href={COMPARISON_PATH}>Compare cost, models, and privacy <Icon name="ChevronRight" /></a>
+</section>

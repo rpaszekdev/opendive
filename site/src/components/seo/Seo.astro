@@ -1,0 +1,84 @@
+---
+/**
+ * Everything SEO in <head>: title, description, canonical, robots,
+ * Open Graph, Twitter, icons and one JSON-LD @graph.
+ */
+import {
+  APP_NAME,
+  OG_IMAGE_HEIGHT,
+  OG_IMAGE_PATH,
+  OG_IMAGE_WIDTH,
+  OG_LOCALE,
+  TAGLINE,
+  THEME_COLOR,
+} from '../../config';
+import { serializeJsonLd } from '../../lib/html';
+import { buildGraph, type SchemaNode } from '../../lib/jsonld';
+import { SITEMAP_INDEX_PATH } from '../../lib/robots';
+import { absoluteUrl } from '../../lib/urls';
+
+export interface Props {
+  title: string;
+  description: string;
+  /** Root-relative path with a trailing slash. Null when the page has no canonical URL (404). */
+  path: string | null;
+  noindex?: boolean;
+  type?: 'website' | 'article';
+  /** Last change, for article pages. */
+  modified?: Date;
+  /** Page nodes added to the sitewide Organization + WebSite graph. */
+  schema?: readonly SchemaNode[];
+}
+
+const INDEX_ROBOTS = 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
+const NOINDEX_ROBOTS = 'noindex, follow';
+
+const {
+  title,
+  description,
+  path,
+  noindex = false,
+  type = 'website',
+  modified,
+  schema = [],
+} = Astro.props;
+
+const canonical = path === null ? null : absoluteUrl(path);
+const image = absoluteUrl(OG_IMAGE_PATH);
+const imageAlt = `${APP_NAME}. ${TAGLINE}`;
+const graph = serializeJsonLd(buildGraph(schema));
+---
+
+<title>{title}</title>
+<meta name="description" content={description} />
+{canonical && <link rel="canonical" href={canonical} />}
+<meta name="robots" content={noindex ? NOINDEX_ROBOTS : INDEX_ROBOTS} />
+
+<meta property="og:type" content={type} />
+<meta property="og:site_name" content={APP_NAME} />
+<meta property="og:locale" content={OG_LOCALE} />
+<meta property="og:title" content={title} />
+<meta property="og:description" content={description} />
+{canonical && <meta property="og:url" content={canonical} />}
+<meta property="og:image" content={image} />
+<meta property="og:image:width" content={String(OG_IMAGE_WIDTH)} />
+<meta property="og:image:height" content={String(OG_IMAGE_HEIGHT)} />
+<meta property="og:image:alt" content={imageAlt} />
+{type === 'article' && modified && (
+  <meta property="article:modified_time" content={modified.toISOString()} />
+)}
+
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content={title} />
+<meta name="twitter:description" content={description} />
+<meta name="twitter:image" content={image} />
+<meta name="twitter:image:alt" content={imageAlt} />
+
+<meta name="theme-color" content={THEME_COLOR} />
+<link rel="icon" href="/favicon.ico" sizes="32x32" />
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<link rel="manifest" href="/site.webmanifest" />
+<link rel="sitemap" href={SITEMAP_INDEX_PATH} />
+
+<script is:inline type="application/ld+json" set:html={graph} />

@@ -1,0 +1,117 @@
+---
+/** /download/ : the real install steps from README.md. Unstyled until the design is approved. */
+import Breadcrumb from '../components/article/Breadcrumb.astro';
+import { APP_NAME, CODE_NAME, DOWNLOAD_PATH, README_URL, REPO_URL, SHORTCUT } from '../config';
+import {
+  INSTALL_STEPS,
+  PERMISSIONS,
+  REQUIREMENTS,
+  STABLE_BUILD_COMMAND,
+  TERMINAL_COMMANDS,
+} from '../data/install';
+import { PRICE_LINE } from '../data/product';
+import { breadcrumbSchema, type Crumb } from '../lib/jsonld';
+import Base from '../layouts/Base.astro';
+
+const TITLE = `Download ${APP_NAME} for macOS (free, open source)`;
+const DESCRIPTION = `Install ${APP_NAME} on your Mac in three commands: clone the repository, run make app, open the app. Free and MIT-licensed. No Xcode needed.`;
+
+const crumbs: Crumb[] = [
+  { name: 'Home', path: '/' },
+  { name: 'Download', path: DOWNLOAD_PATH },
+];
+---
+
+<Base title={TITLE} description={DESCRIPTION} path={DOWNLOAD_PATH} schema={[breadcrumbSchema(crumbs)]}>
+  <section class="download">
+    <Breadcrumb crumbs={crumbs} />
+    <header>
+      <h1>Download {APP_NAME} for macOS</h1>
+      <p>
+        {APP_NAME} is built from source for now: three commands in Terminal. {PRICE_LINE}
+      </p>
+    </header>
+
+    <section id="requirements">
+      <h2>What you need</h2>
+      <ul>
+        {REQUIREMENTS.map((item) => (
+          <li>
+            {item.name}{item.detail && ` (${item.detail})`}
+            {item.command && <code>{item.command}</code>}
+          </li>
+        ))}
+      </ul>
+    </section>
+
+    <section id="install">
+      <h2>Install</h2>
+      <ol class="steps">
+        {INSTALL_STEPS.map((step) => (
+          <li>
+            <h3>{step.title}</h3>
+            <pre><code>{step.command}</code></pre>
+            <p>{step.note}</p>
+          </li>
+        ))}
+      </ol>
+      <p class="note">
+        The app is still called {CODE_NAME} in code, so the file you open is {CODE_NAME}.app. It will be renamed.
+      </p>
+    </section>
+
+    <section id="first-run">
+      <h2>The first run</h2>
+      <p>
+        Onboarding asks for the permissions below, lets you pick a model and paste its key (saved in your login
+        Keychain), and tells you plainly what it will send and to whom. Then it runs a dry run: {APP_NAME} plans
+        steps on your real screen and shows where it would act, and clicks nothing.
+      </p>
+      <p>No key yet? Pick Demo, a scripted model that needs no key and no network.</p>
+      <p>After that, hold {SHORTCUT} from any app and talk, or type into the menu-bar popover.</p>
+      <table>
+        <caption>Permissions and why {APP_NAME} asks for them</caption>
+        <thead>
+          <tr><th scope="col">Permission</th><th scope="col">Why</th></tr>
+        </thead>
+        <tbody>
+          {PERMISSIONS.map((permission) => (
+            <tr><th scope="row">{permission.name}</th><td>{permission.why}</td></tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+
+    <section id="terminal">
+      <h2>Terminal only, no app</h2>
+      <ul class="steps">
+        {TERMINAL_COMMANDS.map((step) => (
+          <li>
+            <h3>{step.title}</h3>
+            <pre><code>{step.command}</code></pre>
+            <p>{step.note}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+
+    <section id="rebuilding">
+      <h2>If you rebuild often</h2>
+      <p>
+        Every plain build gets a new signature, and macOS ties the permissions to it, so they quietly stop
+        working after a rebuild. This command signs each build with a local identity instead, so the
+        permissions you grant once are kept:
+      </p>
+      <pre><code>{STABLE_BUILD_COMMAND}</code></pre>
+    </section>
+
+    <section id="more">
+      <h2>More</h2>
+      <p>
+        Signed and notarized downloads are on the roadmap, so you will not need to build the app yourself.
+        Until then, the <a href={README_URL} rel="noopener">README</a> has every detail and the
+        <a href={REPO_URL} rel="noopener">repository</a> has the source.
+      </p>
+    </section>
+  </section>
+</Base>

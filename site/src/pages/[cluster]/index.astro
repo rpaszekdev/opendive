@@ -1,0 +1,65 @@
+---
+/** /<cluster>/ : the hub page of one content cluster. */
+import PageList from '../../components/article/PageList.astro';
+import { APP_NAME, REPO_URL } from '../../config';
+import '../../styles/article.css';
+import { CLUSTERS, type Cluster } from '../../data/clusters';
+import { getClusterPages, listedOnly, publishedOnly } from '../../lib/content';
+import { breadcrumbSchema, collectionPageSchema, type Crumb } from '../../lib/jsonld';
+import Base from '../../layouts/Base.astro';
+
+export function getStaticPaths() {
+  return CLUSTERS.map((cluster) => ({ params: { cluster: cluster.id }, props: { cluster } }));
+}
+
+interface Props {
+  cluster: Cluster & (typeof CLUSTERS)[number];
+}
+
+const { cluster } = Astro.props;
+const path = `/${cluster.id}/`;
+const pages = await getClusterPages(cluster.id);
+const listed = listedOnly(pages);
+const published = publishedOnly(pages);
+
+const crumbs: Crumb[] = [
+  { name: 'Home', path: '/' },
+  { name: cluster.label, path },
+];
+
+const schema = [
+  breadcrumbSchema(crumbs),
+  collectionPageSchema({
+    title: cluster.title,
+    description: cluster.description,
+    path,
+    items: published.map((page) => ({ title: page.entry.data.title, path: page.path })),
+  }),
+];
+---
+
+<!-- A hub with nothing published is thin, so it stays noindex until its first page lands. -->
+<Base
+  title={cluster.title}
+  description={cluster.description}
+  path={path}
+  noindex={published.length === 0}
+  schema={schema}
+  bodyClass="reader"
+>
+  <div class="paper-sky" aria-hidden="true"></div>
+  <section class="hub" data-cluster={cluster.id}>
+    <header class="mast directory">
+      <p class="kicker">{APP_NAME} {cluster.label.toLowerCase()}</p>
+      <h1>{cluster.heading}</h1>
+      <p>{cluster.intro}</p>
+    </header>
+    {listed.length > 0 ? (
+      <PageList pages={listed} label={cluster.label} />
+    ) : (
+      <p class="no-results">
+        These pages are being written. Until they land, the <a href={REPO_URL} rel="noopener">README on GitHub</a> has the details.
+      </p>
+    )}
+  </section>
+</Base>

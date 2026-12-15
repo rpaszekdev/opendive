@@ -1,0 +1,653 @@
+:root {
+  --ink: #131e30;
+  --muted: #415064;
+  --warm: #ffda35;
+  --display: "Times New Roman", Times, serif;
+  --back: #fcfcf9;
+  --line: #142e4426;
+  /* The header's gap from the top of the page, and its height. */
+  --head-top: 24px;
+  --head-h: 68px;
+  /* How the header shrinks to its pill and opens again. */
+  --head-move: 0.42s cubic-bezier(0.3, 0.85, 0.25, 1);
+}
+*,
+*::after,
+*::before {
+  box-sizing: border-box;
+}
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 30px;
+}
+body {
+  margin: 0;
+  background: var(--back);
+  color: var(--ink);
+  font:
+    1rem/1.5 var(--font-sans),
+    Arial,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button,
+a,
+input,
+summary {
+  font: inherit;
+  color: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+button,
+a,
+summary {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+button {
+  border: none;
+  background: none;
+  padding: 0;
+}
+button,
+a {
+  transition:
+    background-color 0.17s,
+    transform 0.17s,
+    box-shadow 0.17s,
+    color 0.17s;
+}
+button:active,
+a.btn:active {
+  transform: translateY(1px);
+}
+a {
+  text-decoration: none;
+}
+[hidden] {
+  display: none !important;
+}
+:focus-visible {
+  outline: 3px solid #1662d6;
+  outline-offset: 4px;
+}
+.skip {
+  position: absolute;
+  top: -100px;
+  left: 8px;
+  z-index: 90;
+  background: white;
+  padding: 8px 14px;
+}
+.skip:focus {
+  top: 8px;
+}
+p,
+h1,
+h2,
+h3 {
+  margin: 0;
+}
+.icon {
+  display: inline-block;
+  width: 1.2em;
+  height: 1.2em;
+  vertical-align: middle;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+.icon.play {
+  fill: currentColor;
+  stroke-width: 1.5;
+  width: 1em;
+  height: 1em;
+}
+.site-header,
+.site-footer,
+.section {
+  width: min(calc(100% - 104px), 1080px);
+  margin: auto;
+}
+.head-pill,
+.site-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+/*
+ * The header stays at the top of the window. .site-header is only the row it
+ * sits in; the bar you see is .head-pill. Once the page is scrolled,
+ * scripts/nav.ts adds .is-mini and the bar shrinks towards its right end into
+ * a small pill: the mascot and one button. Pointing at it, or reaching it with
+ * the keyboard, opens it again.
+ */
+.site-header {
+  position: sticky;
+  top: var(--head-top);
+  z-index: 20;
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--head-top);
+  /* The row is empty beside a shrunken bar, so clicks there go to the page. */
+  pointer-events: none;
+}
+.head-pill {
+  /* From "as wide as its content" to "the whole row": this is what animates. */
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--head-h);
+  gap: 10px;
+  pointer-events: auto;
+  border: 1px solid #ffffffdf;
+  border-radius: 22px;
+  background: #ffffff96;
+  box-shadow:
+    0 6px 21px #18426b10,
+    inset 0 2px 3px #ffffff90,
+    0 0 0 1px #638cb62b;
+  padding: 0 12px 0 22px;
+  backdrop-filter: blur(16px);
+  /* A short wait, so a pointer that only crosses the pill does not open it. */
+  transition:
+    flex-grow var(--head-move) 0.06s,
+    padding var(--head-move) 0.06s,
+    background-color 0.3s;
+}
+/* Over the page it needs to be more solid than over the sky, to stay readable. */
+.site-header.is-mini .head-pill {
+  background: #ffffffd9;
+}
+/* The mark and the name, written by hand. The name is a column that can fold to nothing. */
+.brand {
+  display: inline-grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+  align-items: center;
+  font:
+    700 2.2rem/1 var(--font-hand),
+    cursive;
+  letter-spacing: -0.015em;
+  transition: grid-template-columns var(--head-move) 0.06s;
+}
+.brand img {
+  filter: drop-shadow(0 2px 2px #313c5321);
+  transition: transform 0.32s cubic-bezier(0.27, 1.52, 0.51, 1.05);
+}
+.brand:hover img {
+  transform: rotate(-15deg) translateY(-2px);
+}
+.brand .word {
+  min-width: 0;
+  padding: 0.12em 0.05em 0 0;
+  white-space: nowrap;
+  transform: rotate(-2deg);
+  transform-origin: 0 70%;
+  overflow: hidden;
+  overflow: clip visible;
+  transition: opacity 0.2s;
+}
+.site-nav {
+  /* All the room between the name and the button, and none of its own, so a shrunken bar is only as wide as the rest. */
+  flex: 1 1 0px;
+  width: 0;
+  min-width: 0;
+  max-width: 100vw;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(16px, 2.3vw, 34px);
+  font-size: 0.96rem;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  overflow: clip visible;
+  transition: opacity 0.2s 0.12s;
+}
+/* The link to the source: GitHub's mark and its name, last in the row. */
+.site-nav .repo {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.gh-mark {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+}
+/* The landing page has a second button, for the pill; see SiteHeader.astro. */
+.site-header .try,
+.site-header.is-mini:has(.try) .get {
+  display: none;
+}
+.site-header.is-mini .try {
+  display: inline-flex;
+}
+/* The yellow button, at the header's size. */
+.site-header .sunny {
+  min-height: 44px;
+  padding: 0 17px 0 15px;
+  border-radius: 14px;
+  font-size: 0.95rem;
+  gap: 8px;
+  box-shadow:
+    inset 0 2px 1px #fff8,
+    0 2px 0 #211e19,
+    0 5px 10px #4d501620;
+}
+.site-header .sunny:hover {
+  box-shadow:
+    inset 0 2px 1px #fff8,
+    0 4px 0 #211e19,
+    0 7px 13px #4d501624;
+}
+.site-header .sunny:active {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 1px 1px #fff8,
+    0 1px 0 #211e19;
+}
+/*
+ * The pill. Not while the menu is open, a pointer is over the bar, or the
+ * keyboard is inside it (:focus-visible, so a mouse click does not hold it
+ * open). Leaving waits a moment longer than arriving (--wait), so a slip off
+ * the edge is forgiven.
+ */
+.site-header.is-mini:not(.open) .head-pill:not(:hover, :has(:focus-visible)) {
+  --wait: 0.18s;
+  flex-grow: 0;
+  padding-left: 14px;
+  transition-delay: var(--wait);
+}
+.site-header.is-mini:not(.open) .head-pill:not(:hover, :has(:focus-visible)) .brand {
+  grid-template-columns: auto 0fr;
+  transition-delay: var(--wait);
+}
+.site-header.is-mini:not(.open) .head-pill:not(:hover, :has(:focus-visible)) .word {
+  opacity: 0;
+  transition-delay: var(--wait);
+}
+/* The links stay reachable with Tab (focus opens the bar), but take no room and no clicks. */
+.site-header.is-mini:not(.open) .head-pill:not(:hover, :has(:focus-visible)) .site-nav {
+  opacity: 0;
+  max-width: 0;
+  pointer-events: none;
+  transition:
+    opacity 0.12s var(--wait),
+    max-width 0s 0.5s;
+}
+.site-nav a:hover,
+.site-footer > a:not(.brand):hover,
+.foot-links a:hover,
+.plain:hover {
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+.hamburger {
+  display: none;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 36px;
+}
+.hamburger .icon {
+  width: 22px;
+  height: 22px;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  white-space: nowrap;
+  line-height: 1;
+  font-size: 0.95rem;
+  letter-spacing: -0.025em;
+  font-weight: 700;
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: 14px;
+}
+:root {
+  --cloud: linear-gradient(179deg, #fff 0%, #f3faff 18%, #dcefff 54%, #b4d9ff 94%, #a6cdff 100%);
+  --cloud-border: #496181;
+  --cloud-light: inset 0 2px 2px #fff, inset 0 -2px 3px #76aeee5e, inset 2px 0 2px #ffffffbb;
+}
+.cloud-btn {
+  color: #152744;
+  background: var(--cloud);
+  border: 1px solid var(--cloud-border);
+  box-shadow:
+    var(--cloud-light),
+    0 2px 0 #7090b3,
+    0 4px 8px #2c5e9620;
+}
+.cloud-btn:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    var(--cloud-light),
+    0 3px 0 #6c8fb3,
+    0 7px 12px #26498a26;
+}
+.cloud-btn:active {
+  transform: translateY(1px);
+  box-shadow:
+    var(--cloud-light),
+    0 1px 0 #7090b3;
+}
+.cloud-btn .icon {
+  width: 17px;
+}
+h1,
+h2,
+h3 {
+  font-family: var(--display);
+  font-weight: 400;
+}
+h2 em {
+  display: inline-block;
+  font:
+    700 0.99em/.99 var(--font-hand),
+    cursive;
+  letter-spacing: -0.04em;
+  transform: rotate(-3deg);
+}
+.sunny {
+  min-height: 58px;
+  background: linear-gradient(#ffe97a 0, #ffdc3a 59%, #ffd133);
+  border: 1.5px solid #281f0c;
+  border-radius: 18px;
+  padding: 0 17px 0 22px;
+  box-shadow:
+    inset 0 2px 1px #fff8,
+    0 3px 0 #211e19,
+    0 8px 14px #4d501620;
+  letter-spacing: -0.025em;
+  color: #151c27;
+  font-size: 1.08rem;
+  gap: 10px;
+}
+.sunny:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 2px 1px #fff8,
+    0 5px 0 #211e19,
+    0 9px 18px #4d501624;
+}
+.sunny:active {
+  transform: translateY(3px);
+  box-shadow:
+    inset 0 1px 1px #fff8,
+    0 1px 0 #211e19;
+}
+kbd {
+  font: inherit;
+}
+.kicker {
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  font: 700 0.8rem var(--font-sans);
+  letter-spacing: 0.16em;
+  margin: 0 0 17px;
+  color: #42536a;
+}
+.answers p {
+  color: var(--muted);
+  font-size: 1.03rem;
+  letter-spacing: -0.012em;
+  line-height: 1.6;
+  margin: 13px 0 19px;
+}
+.plain {
+  font-weight: 700;
+  font-size: 0.95rem;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  padding-block: 6px;
+}
+.answers details {
+  border-top: 1px solid var(--line);
+  margin: 0;
+}
+.answers details:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.answers p {
+  max-width: 90%;
+  margin-top: 0;
+}
+.answers a {
+  text-decoration: underline;
+}
+.answers summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 22px;
+  list-style-type: none;
+  padding: 22px 0;
+  letter-spacing: -0.03em;
+  font-size: 1.17rem;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+.answers details[open] .icon {
+  transform: rotate(45deg);
+}
+.site-footer {
+  border-top: 1px solid var(--line);
+  padding: 36px 0 46px;
+  gap: 20px;
+}
+.site-footer .brand {
+  font-size: 1.95rem;
+}
+.site-footer > span {
+  font-size: 0.92rem;
+  color: var(--muted);
+}
+.site-footer .to-top,
+.foot-links {
+  font-size: 0.92rem;
+}
+.site-footer {
+  flex-wrap: wrap;
+}
+.foot-links {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 26px;
+  color: var(--muted);
+}
+.foot-links a {
+  padding-block: 6px;
+}
+@media (max-width: 1120px) {
+  .site-header,
+  .site-footer,
+  .section {
+    width: calc(100% - 88px);
+  }
+}
+/* Seven links no longer fit beside the name and the button: the mark stands for its name, which is still read out. */
+@media (min-width: 861px) and (max-width: 1140px) {
+  .site-nav .repo span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@media (max-width: 1040px) {
+  .site-nav {
+    font-size: 0.9rem;
+    gap: 14px;
+  }
+}
+@media (max-width: 940px) {
+  .site-header,
+  .site-footer,
+  .section {
+    width: calc(100% - 46px);
+  }
+  :root {
+    --head-top: 18px;
+    --head-h: 62px;
+  }
+  .head-pill {
+    padding: 0 10px 0 16px;
+    border-radius: 20px;
+  }
+  .brand {
+    font-size: 2rem;
+  }
+  .brand img {
+    width: 28px;
+    height: 28px;
+  }
+  .get,
+  .site-header .try {
+    padding-inline: 13px;
+    font-size: 0.88rem;
+    min-height: 40px;
+  }
+}
+/* The menu button takes over from the row of links. */
+@media (max-width: 860px) {
+  .head-pill {
+    gap: 9px;
+  }
+  .get,
+  .site-header .try {
+    margin-left: auto;
+  }
+  .hamburger {
+    display: grid;
+  }
+  .site-nav {
+    display: none;
+  }
+  /* A sheet under the bar. (The bar's blur makes it the box this is placed in.) */
+  .site-header.open .site-nav {
+    display: grid;
+    justify-content: normal;
+    gap: 0;
+    position: absolute;
+    top: calc(100% + 9px);
+    width: auto;
+    background: #fbfdff;
+    padding: 10px;
+    right: 0;
+    left: 0;
+    box-shadow: 0 8px 18px #2b476623;
+    border-radius: 18px;
+    z-index: 22;
+    white-space: normal;
+    overflow: visible;
+  }
+  .site-nav a {
+    padding: 12px;
+    font-size: 1rem;
+  }
+}
+/* A wide touch screen has no pointer to open the pill with, so the pill keeps a menu button. */
+@media (hover: none) and (min-width: 861px) {
+  .site-header.is-mini .hamburger {
+    display: grid;
+  }
+}
+@media (max-width: 720px) {
+  .site-header,
+  .site-footer,
+  .section {
+    width: calc(100% - 36px);
+  }
+  :root {
+    --head-h: 58px;
+  }
+  .head-pill {
+    border-radius: 19px;
+    padding: 0 10px 0 14px;
+    gap: 9px;
+  }
+  .get,
+  .site-header .try {
+    margin-left: auto;
+    min-height: 36px;
+    font-size: 0.84rem;
+    padding: 0 11px;
+    gap: 6px;
+    border-radius: 12px;
+  }
+  .get .icon {
+    width: 15px;
+  }
+  .brand {
+    font-size: 1.86rem;
+    column-gap: 6px;
+  }
+  .brand img {
+    width: 25px;
+    height: 25px;
+  }
+  .sunny {
+    min-height: 52px;
+    font-size: 1rem;
+    border-radius: 17px;
+  }
+  .section {
+    max-width: 510px;
+  }
+  .answers summary {
+    font-size: 1.08rem;
+  }
+  .site-footer {
+    padding: 28px 0 31px;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .site-footer > span {
+    display: none;
+  }
+}
+@media (max-width: 520px) {
+  :root {
+    --head-top: 14px;
+  }
+  .brand {
+    font-size: 1.72rem;
+  }
+}
+@media (max-width: 374px) {
+  .get .icon,
+  .site-header .try .icon {
+    display: none;
+  }
+  .head-pill {
+    gap: 5px;
+    padding: 0 6px 0 11px;
+  }
+  .brand {
+    font-size: 1.56rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *:after,
+  *:before {
+    animation: none !important;
+    transition: none !important;
+  }
+}

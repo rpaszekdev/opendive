@@ -1,0 +1,23 @@
+---
+import type { LinkTarget } from '../../lib/related';
+
+interface Props {
+  links: readonly LinkTarget[];
+  id?: string;
+}
+
+const { links, id = 'related' } = Astro.props;
+---
+
+{links.length > 0 && (
+  <section id={id}>
+    <h2>Related</h2>
+    {links.map((link) => (
+      <a class="story" href={link.path}>
+        <span>{link.clusterLabel}</span>
+        <b>{link.title}</b>
+        <span aria-hidden="true">↗</span>
+      </a>
+    ))}
+  </section>
+)}

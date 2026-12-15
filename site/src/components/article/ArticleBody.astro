@@ -1,0 +1,19 @@
+---
+/**
+ * Renders the Markdown body in two parts, so something can sit between the
+ * opening answer and the rest:
+ *
+ *   <ArticleBody>
+ *     <Content />
+ *     <CompareTable slot="after-answer" ... />
+ *   </ArticleBody>
+ */
+import { splitAfterFirstParagraph } from '../../lib/html';
+
+const html = await Astro.slots.render('default');
+const { lede, rest } = splitAfterFirstParagraph(html);
+---
+
+{lede && <div class="prose answer" set:html={lede} />}
+<slot name="after-answer" />
+<div class="prose" set:html={rest} />

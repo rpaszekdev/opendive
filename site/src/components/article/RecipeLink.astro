@@ -1,0 +1,15 @@
+---
+/** Link to the matching recipe in the repository: REPO_URL + /blob/main/ + repo. */
+import { repoBlobUrl } from '../../lib/urls';
+
+interface Props {
+  repo: string;
+}
+
+const { repo } = Astro.props;
+---
+
+<p class="recipe">
+  <a href={repoBlobUrl(repo)} rel="noopener">Recipe on GitHub</a>
+  <span class="recipe-path">{repo}</span>
+</p>

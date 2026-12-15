@@ -1,0 +1,271 @@
+/*
+ * The header comes before <main> in the page. The opening slides up under it,
+ * so the sky starts at the very top and the header floats on it.
+ */
+.opening {
+  --under-head: calc(var(--head-top) + var(--head-h));
+  position: relative;
+  overflow: clip;
+  isolation: isolate;
+  margin-top: calc(-1 * var(--under-head));
+  padding: var(--under-head) 0 70px;
+}
+.sky {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: #f1f8fe var(--sky-img) center top / 100% 100% no-repeat;
+  opacity: 0.72;
+  mask-image: linear-gradient(to bottom, #000 0%, #000 66%, transparent 99%);
+}
+.opening:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 52% 64% at 50% 24%,
+    #f1f9ff9c,
+    #f7fcff47 71%,
+    transparent 100%
+  );
+}
+.intro {
+  text-align: center;
+  width: 100%;
+  margin: clamp(57px, 5.1vw, 88px) auto 0;
+  position: relative;
+  z-index: 2;
+  pointer-events: none;
+}
+.intro > * {
+  pointer-events: auto;
+}
+.intro h1 {
+  font-size: clamp(4.5rem, 7.35vw, 7.35rem);
+  letter-spacing: -0.058em;
+  word-spacing: 0.028em;
+  line-height: 1.04;
+  color: #111a2b;
+}
+.intro h1 em {
+  display: inline-block;
+  font:
+    700 0.99em/.99 var(--font-hand),
+    cursive;
+  letter-spacing: -0.04em;
+  transform: rotate(-3deg);
+}
+.intro h1 em {
+  transform: rotate(-1.5deg);
+  word-spacing: normal;
+}
+.marker {
+  position: relative;
+  display: inline-block;
+}
+.marker canvas {
+  position: absolute;
+  pointer-events: none;
+  width: 106%;
+  height: 0.18em;
+  bottom: -0.13em;
+  left: -1%;
+  transform: rotate(-1deg);
+  z-index: -1;
+}
+.dock {
+  position: absolute;
+  left: calc(50% + clamp(288px, 29.3vw, 468px));
+  top: 43%;
+  width: clamp(80px, 7.6vw, 124px);
+  aspect-ratio: 1;
+  z-index: 3;
+  pointer-events: none !important;
+  transition: opacity 0.2s;
+}
+.loose {
+  position: absolute;
+  width: 249%;
+  height: auto;
+  top: 60%;
+  left: 44%;
+  transition: opacity 0.18s;
+}
+.drag-note {
+  position: absolute;
+  left: 49%;
+  top: -40%;
+  font:
+    400 1.65rem var(--font-hand),
+    cursive;
+  line-height: 1;
+  white-space: nowrap;
+  transform: rotate(8deg);
+  transition: opacity 0.18s;
+}
+.dock.away,
+.dock.away * {
+  opacity: 0;
+}
+.opening > .dive-cursor {
+  cursor: grab;
+}
+.opening > .dive-cursor img {
+  transition: filter 0.25s;
+}
+.opening > .dive-cursor:hover img {
+  filter: drop-shadow(0 5px 2px #35180320) drop-shadow(0 12px 9px #30290b33) !important;
+}
+.opening > .dive-cursor:active {
+  cursor: grabbing;
+}
+.opening > .dive-cursor:focus-visible {
+  border-radius: 50%;
+}
+.intro p {
+  margin: 26px auto 0;
+  font-size: clamp(1.05rem, 1.37vw, 1.35rem);
+  line-height: 1.48;
+  letter-spacing: -0.024em;
+  color: #27364c;
+  max-width: 680px;
+}
+.main-try {
+  margin: 28px auto 0;
+}
+.shortcut {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: 6px;
+  align-items: center;
+}
+.shortcut kbd {
+  min-width: 24px;
+  height: 25px;
+  padding: 0 6px;
+  background: #fff9dc85;
+  border-radius: 6px;
+  box-shadow:
+    0 1px 0 #795a1296,
+    inset 0 0 0 1px #8f6e2d55;
+  font-size: 0.8rem;
+  line-height: 25px;
+  font-weight: 400;
+}
+.shortcut kbd:first-child {
+  padding: 0 3px;
+  font: 700 1.06rem/30px system-ui;
+}
+.ctrl-down .shortcut kbd:first-child,
+.space-down .shortcut kbd:last-child {
+  transform: translateY(1.5px);
+  box-shadow: 0 0 0 1px #8f6e2d55;
+}
+@media (min-width: 1800px) {
+  .opening {
+    max-width: 2400px;
+    margin-inline: auto;
+  }
+  .sky {
+    background-size: cover;
+    background-position: center 55%;
+  }
+}
+@media (max-width: 1120px) {
+  .intro p {
+    font-size: 1.08rem;
+  }
+  .dock {
+    left: 79.4%;
+  }
+  .drag-note {
+    font-size: 1.46rem;
+  }
+  .sky {
+    background-size: 108% 81%;
+    mask-image: linear-gradient(to bottom, #000 0%, #000 55%, transparent 81%);
+  }
+}
+@media (max-width: 940px) {
+  .intro h1 {
+    font-size: 8.1vw;
+  }
+  .dock {
+    width: 8.7vw;
+    left: 81%;
+    top: 37%;
+  }
+  .drag-note {
+    font-size: 1.3rem;
+    top: -45%;
+    left: 29%;
+  }
+  .intro p {
+    font-size: 1rem;
+  }
+}
+@media (max-width: 720px) {
+  .intro {
+    margin-top: 80px;
+  }
+  .intro h1 {
+    font-size: 10.1vw;
+  }
+  .dock {
+    left: 73%;
+    width: clamp(47px, 12vw, 60px);
+    top: -68px;
+  }
+  .drag-note {
+    font-size: 1.27rem;
+    top: 24%;
+    left: auto;
+    right: 110%;
+    transform: rotate(-7deg);
+  }
+  .loose {
+    transform: scale(0.57) rotate(-13deg);
+    transform-origin: 5% 10%;
+  }
+  .intro p {
+    margin: 22px auto 0;
+    width: 85%;
+    max-width: 400px;
+    text-wrap: balance;
+  }
+  .intro p br {
+    display: none;
+  }
+  .main-try {
+    margin-top: 24px;
+  }
+  .sky {
+    height: max(500px, 90vw);
+    background-size: 110% 100%;
+    mask-image: linear-gradient(to bottom, #000 0%, #000 65%, transparent 100%);
+  }
+}
+@media (max-width: 520px) {
+  .intro {
+    margin-top: 82px;
+  }
+  .intro h1 {
+    font-size: 11.05vw;
+  }
+  .intro p {
+    font-size: 1rem;
+    line-height: 1.42;
+    max-width: 345px;
+  }
+  .sky {
+    background-size: 119% 100%;
+    opacity: 0.64;
+  }
+}
+@media (max-width: 374px) {
+  .intro p {
+    width: 91%;
+  }
+}

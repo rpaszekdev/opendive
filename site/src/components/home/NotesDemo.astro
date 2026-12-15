@@ -1,0 +1,77 @@
+---
+/**
+ * The sample Notes window the demo runs in. The first note is rendered here
+ * so the window is complete before any script runs; src/scripts/home/ then
+ * redraws it from the same functions.
+ */
+import { checklistHtml, EXAMPLES, noteListHtml, NOTES, type ExampleKey, type Note } from '../../lib/notes';
+import type { IconName } from '../../lib/icons';
+import Icon from '../site/Icon.astro';
+
+const first = NOTES[0] as Note;
+const START: ExampleKey = 'pdf';
+const CHIPS: readonly { key: ExampleKey; icon: IconName; label: string }[] = [
+  { key: 'pdf', icon: 'FileText', label: 'Export a PDF' },
+  { key: 'check', icon: 'CircleCheck', label: 'Check a task' },
+  { key: 'draw', icon: 'PencilLine', label: 'Circle a task' },
+];
+---
+
+<section class="demo" id="demo" aria-label="Interactive Notes demo">
+  <div class="case">
+    <div class="mac">
+      <div class="toolbar">
+        <div class="lights" aria-hidden="true"><span></span><span></span><span></span></div>
+        <button type="button" id="panel" title="Toggle sidebar" aria-label="Toggle notes sidebar"><Icon name="PanelLeft" /></button>
+        <span class="note-app">Notes</span>
+        <div class="tools">
+          <button type="button" id="text-size" title="Change text size" aria-label="Change text size">Aa</button>
+          <button type="button" id="list-view" title="Toggle checklist" aria-label="Toggle checklist"><Icon name="ListChecks" /></button>
+          <button type="button" id="mark" title="Highlight first open item" aria-label="Highlight first open item"><Icon name="Highlighter" /></button>
+          <button type="button" id="share" title="Share" aria-label="Share"><Icon name="Share" /></button>
+          <button type="button" id="more" title="More options" aria-label="More options" aria-expanded="false"><Icon name="Ellipsis" /></button>
+        </div>
+      </div>
+      <div class="work-area">
+        <aside aria-label="Choose a note">
+          <div class="folder-title"><Icon name="Folder" />All Notes <span>{NOTES.length}</span></div>
+          <div id="noteList" set:html={noteListHtml(NOTES, 0)} />
+        </aside>
+        <article>
+          <div class="note-date" id="note-date">{first.date}</div>
+          <h2 id="doc-title">{first.title}</h2>
+          <div id="checklist" set:html={checklistHtml(first)} />
+        </article>
+      </div>
+      <div class="floatMenu" id="options" hidden>
+        <button type="button" id="find-pdf"><Icon name="FileText" />Export as PDF…</button>
+        <button type="button" id="pin"><Icon name="Pin" /><span>Pin note</span></button>
+        <button type="button" id="copy"><Icon name="File" />Copy text</button>
+      </div>
+      <div class="floatMenu share-menu" id="share-menu" hidden>
+        <strong>Share a copy</strong>
+        <button type="button" id="copy-note"><Icon name="File" />Copy note</button>
+        <button type="button" id="save-text"><Icon name="FileDown" />Save as text</button>
+      </div>
+      <div class="save-window" role="group" aria-label="Save as PDF" hidden>
+        <h3>Export as PDF</h3>
+        <p id="file-name"></p>
+        <div><button type="button" id="cancel-save">Cancel</button><button type="button" id="confirm-save">Save PDF</button></div>
+      </div>
+      <form class="command" id="command" aria-label="Ask OpenDive" aria-keyshortcuts="Control+Space">
+        <div class="feedback" aria-live="polite" hidden></div>
+        <button type="button" id="voice" title="Play a sample voice request" aria-label="Play a sample voice request"><Icon name="AudioLines" /></button>
+        <input id="request" type="text" aria-label="Ask about this note" value={EXAMPLES[START]} autocomplete="off" placeholder="Ask about this note…" maxlength="120" enterkeyhint="go" />
+        <button class="submit" id="go" type="submit" aria-label="Run request" title="Run request"><Icon name="CornerDownLeft" /></button>
+      </form>
+    </div>
+  </div>
+  <div class="demo-choices" role="group" aria-label="Example requests">
+    {CHIPS.map((chip) => (
+      <button type="button" data-example={chip.key} class:list={{ chosen: chip.key === START }} aria-pressed={chip.key === START ? 'true' : 'false'}><Icon name={chip.icon} />{chip.label}</button>
+    ))}
+  </div>
+  <!-- The yellow oval is drawn here; "right here!" is placed beside it. -->
+  <canvas class="ring" width="600" height="180" aria-hidden="true" hidden></canvas>
+  <div class="pointer-label" hidden>right here!</div>
+</section>

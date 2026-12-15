@@ -1,0 +1,51 @@
+---
+/** The page shell: <head> with artwork, fonts and the SEO base, then header, main and footer. */
+import { Font } from 'astro:assets';
+import Analytics from '@vercel/analytics/astro';
+import Seo, { type Props as SeoProps } from '../components/seo/Seo.astro';
+import Artwork from '../components/site/Artwork.astro';
+import PostHog from '../components/site/PostHog.astro';
+import SiteFooter from '../components/site/SiteFooter.astro';
+import SiteHeader from '../components/site/SiteHeader.astro';
+import { LOCALE } from '../config';
+import '../styles/global.css';
+
+export interface Props extends SeoProps {
+  /** True on the landing page, where the brand scrolls to the top instead of loading "/". */
+  home?: boolean;
+  /** Where the skip link leads. */
+  skip?: { href: string; label: string };
+  /** Class for <body>, to pick a page layout (see src/styles/). */
+  bodyClass?: string;
+}
+
+const { home = false, skip = { href: '#main', label: 'Skip to content' }, bodyClass, ...seo } = Astro.props;
+
+// Vercel sets VERCEL=1 while it builds. Local builds and previews skip the
+// analytics script, so nothing is counted from localhost.
+const analyticsEnabled = Boolean(process.env.VERCEL);
+---
+
+<!doctype html>
+<html lang={LOCALE}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <Artwork cursor={home} />
+    <Font cssVariable="--font-sans" preload={[{ weight: 400 }]} />
+    <!-- The name in the header and the hand-written headline lines are Caveat 700. -->
+    <Font cssVariable="--font-hand" preload={[{ weight: 700 }]} />
+    <slot name="head" />
+    <Seo {...seo} />
+    <PostHog />
+  </head>
+  <body class={bodyClass}>
+    <a class="skip" href={skip.href}>{skip.label}</a>
+    <SiteHeader home={home} />
+    <main id="main">
+      <slot />
+    </main>
+    <SiteFooter home={home} />
+    {analyticsEnabled && <Analytics />}
+  </body>
+</html>

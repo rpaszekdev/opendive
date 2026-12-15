@@ -1,0 +1,21 @@
+---
+import type { SourceLink } from '../../lib/page-schema';
+
+interface Props {
+  sources: readonly SourceLink[];
+  id?: string;
+}
+
+const { sources, id = 'sources' } = Astro.props;
+---
+
+<section id={id}>
+  <h2>Sources</h2>
+  <ol>
+    {sources.map((source) => (
+      <li>
+        <a href={source.url} rel="noopener">{source.label}</a>
+      </li>
+    ))}
+  </ol>
+</section>

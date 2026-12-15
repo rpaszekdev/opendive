@@ -1,0 +1,20 @@
+---
+/** Brand, a line about the project, a way back up, then every hub and the project links. */
+import { FOOTER_LINKS } from '../../data/navigation';
+import Brand from './Brand.astro';
+
+interface Props {
+  home: boolean;
+}
+
+const { home } = Astro.props;
+---
+
+<footer class="site-footer">
+  <Brand home={home} size={27} />
+  <span>Open source for macOS</span>
+  <a class="to-top" href="#top">Back to top</a>
+  <nav class="foot-links" aria-label="Footer">
+    {FOOTER_LINKS.map((link) => <a href={link.href} rel={link.external ? 'noopener' : undefined}>{link.label}</a>)}
+  </nav>
+</footer>

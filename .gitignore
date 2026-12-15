@@ -13,3 +13,5 @@ build/
 dist/
 .pytest_cache/
 *.sqlite
+research_notes/frames/
+.DS_Store

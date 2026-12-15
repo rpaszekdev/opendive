@@ -1,0 +1,618 @@
+#voice.playing .icon {
+  animation: sound 0.53s ease infinite alternate;
+}
+@keyframes sound {
+  from {
+    transform: scaleY(0.5);
+  }
+  to {
+    transform: scaleY(1.15);
+  }
+}
+.demo {
+  width: min(850px, 83%);
+  margin: clamp(54px, 4.4vw, 82px) auto 0;
+  position: relative;
+  scroll-margin-top: 110px;
+}
+.case {
+  border-radius: 28px;
+  border: 1px solid #ffffffed;
+  padding: 8px;
+  background: #f5fbff96;
+  box-shadow:
+    inset 0 0 0 1px #fff4,
+    0 0 0 1px #5d8aac30,
+    0 21px 60px -17px #34568248,
+    0 5px 18px #2e668225;
+}
+.mac {
+  position: relative;
+  border-radius: 20px;
+  overflow: hidden;
+  border: 1px solid #33476036;
+  background: white;
+  box-shadow: 0 1px 3px #1235521f;
+  font-family: -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+  color: #323338;
+}
+.toolbar,
+.tools,
+.lights,
+.folder-title,
+.display-line {
+  display: flex;
+  align-items: center;
+}
+.toolbar {
+  height: 59px;
+  background: #fafafa;
+  border-bottom: 1px solid #e5e5e5;
+  gap: 12px;
+  padding: 0 18px 0 20px;
+}
+.lights {
+  gap: 7px;
+  margin-right: 10px;
+}
+.lights span {
+  display: block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ff6058;
+  box-shadow: inset 0 0 0 1px #0001;
+}
+.lights span:nth-child(2) {
+  background: #ffbd40;
+}
+.lights span:nth-child(3) {
+  background: #2ac943;
+}
+.toolbar button,
+.tools button {
+  display: inline-grid;
+  place-items: center;
+  min-width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  color: #68696d;
+  font-size: 1.125rem;
+  letter-spacing: -0.04em;
+}
+.toolbar button:hover,
+.toolbar button[aria-expanded="true"] {
+  background: #e8e9ea;
+}
+.note-app {
+  font-size: 1rem;
+  letter-spacing: -0.025em;
+  font-weight: 600;
+}
+.tools {
+  margin-left: auto;
+  gap: 17px;
+}
+.tools .icon,
+.toolbar .icon {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.8;
+}
+#more .icon {
+  border: 1.65px solid;
+  border-radius: 50%;
+  width: 19px;
+  height: 19px;
+}
+.work-area {
+  display: flex;
+  min-height: 338px;
+}
+.mac aside {
+  background: #f6f6f6;
+  width: 26%;
+  flex-shrink: 0;
+  padding: 16px 10px 24px;
+  border-right: 1px solid #e5e5e5;
+}
+.folder-title {
+  gap: 7px;
+  font: 700 0.88rem var(--font-sans);
+  padding: 2px 10px 11px;
+  color: #444;
+}
+.folder-title .icon {
+  stroke: #d69a09;
+  width: 18px;
+}
+.folder-title span {
+  margin-left: auto;
+  color: #808184;
+  font-weight: 400;
+  font-size: 0.84rem;
+}
+#noteList button {
+  width: 100%;
+  display: block;
+  text-align: left;
+  padding: 12px;
+  border-radius: 10px;
+  overflow: hidden;
+}
+#noteList button:hover {
+  background: #eaeaea;
+}
+#noteList button[aria-pressed="true"] {
+  background: #ffe895;
+}
+#noteList strong,
+#noteList small {
+  display: block;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+#noteList small {
+  font-size: 0.8rem;
+  color: #686961;
+}
+#noteList strong .icon {
+  width: 13px;
+  margin: 0 4px 3px 0;
+}
+.mac article {
+  flex: 1;
+  padding: 15px 40px 153px;
+  min-width: 0;
+}
+.note-date {
+  text-align: center;
+  line-height: 1.3;
+  font-size: 0.81rem;
+  color: #838486;
+  margin: 0 auto 17px;
+}
+#doc-title {
+  font:
+    700 1.95rem/1.25 -apple-system,
+    BlinkMacSystemFont,
+    Arial,
+    sans-serif;
+  letter-spacing: -0.044em;
+  color: #29292b;
+  margin-bottom: 12px;
+}
+#checklist button {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  text-align: left;
+  font-size: 1rem;
+  line-height: 1.5;
+  min-height: 34px;
+  color: #363638;
+  letter-spacing: -0.015em;
+}
+#checklist .tick {
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  border: 1.6px solid #b7b7b7;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+}
+#checklist .tick .icon {
+  width: 14px;
+  height: 14px;
+  stroke-width: 3;
+}
+#checklist button[aria-pressed="true"] {
+  color: #8f8f92;
+}
+#checklist button[aria-pressed="true"] .tick {
+  background: #e9ac13;
+  border-color: #e9ac13;
+  color: white;
+}
+#checklist button:hover .tick {
+  box-shadow: 0 0 0 3px #f6dd6c66;
+}
+.mac article.large #checklist button {
+  font-size: 1.19rem;
+}
+.mac article.large #doc-title {
+  font-size: 2.2rem;
+}
+#checklist.no-ticks .tick {
+  display: none;
+}
+#checklist button.marked span:last-child {
+  background: #ffeb85;
+}
+.floatMenu,
+.save-window {
+  position: absolute;
+  border-radius: 13px;
+  border: 1px solid #ccc9;
+  background: #ffffffec;
+  backdrop-filter: blur(12px);
+  padding: 5px;
+  box-shadow:
+    0 6px 26px #0e173126,
+    0 1px 3px #0e173114;
+  z-index: 4;
+  font-size: 0.9rem;
+}
+.floatMenu {
+  top: 49px;
+  right: 15px;
+  width: 185px;
+}
+.floatMenu strong {
+  display: block;
+  padding: 7px 10px;
+}
+.floatMenu button {
+  border-radius: 8px;
+  padding: 7px 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+}
+.floatMenu button:hover {
+  background: #e7edff;
+}
+.save-window {
+  width: min(290px, 90%);
+  top: 22%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #fafafa;
+  padding: 24px;
+  text-align: center;
+}
+.save-window h3 {
+  font: 700 1rem var(--font-sans);
+}
+.save-window p {
+  margin: 10px 0 18px;
+}
+.save-window button {
+  background: white;
+  border-radius: 8px;
+  box-shadow: 0 1px 4px #2222;
+  padding: 4px 14px;
+}
+#confirm-save {
+  background: #2667ef;
+  color: white;
+}
+.command {
+  display: flex;
+  align-items: center;
+  position: absolute;
+  bottom: 22px;
+  left: 50%;
+  transform: translate(-50%, 0);
+  color: #152744;
+  background: var(--cloud);
+  border: 1px solid var(--cloud-border);
+  border-radius: 36px;
+  width: min(458px, 90%);
+  padding: 8px 9px 8px 14px;
+  gap: 9px;
+  box-shadow:
+    var(--cloud-light),
+    0 8px 17px #213f6b26,
+    0 2px 4px #10192f17;
+  z-index: 6;
+  transition:
+    width 0.34s cubic-bezier(0.2, 0.8, 0.2, 1.12),
+    transform 0.3s ease,
+    box-shadow 0.3s,
+    padding 0.3s;
+}
+.command:is(:focus-within, .busy, .is-over) {
+  width: min(522px, 95%);
+  transform: translate(-50%, -4px);
+  padding-block: 11px;
+  box-shadow:
+    var(--cloud-light),
+    0 13px 22px -4px #4069ad44,
+    0 2px 4px #20468221;
+}
+.command:focus-within {
+  outline: 2px solid #679fde;
+  outline-offset: 3px;
+}
+.command input {
+  background: none;
+  border: none;
+  outline: none;
+  color: inherit;
+  width: 100%;
+  min-width: 0;
+  font: 1rem var(--font-sans);
+  letter-spacing: -0.018em;
+}
+.command input::placeholder {
+  color: #50627a;
+}
+.command button {
+  border-radius: 50%;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  color: #29486f;
+}
+.command button .icon {
+  width: 23px;
+  height: 23px;
+}
+.command button:hover {
+  background: #ffffffa8;
+  color: #142744;
+}
+.command .submit {
+  background: #ffffff96;
+  box-shadow:
+    inset 0 1px 2px #fff,
+    0 1px 3px #35619f38;
+  color: #192f4c;
+}
+.command .submit .icon {
+  width: 18px;
+  height: 18px;
+}
+.command .submit:hover {
+  background: #fff;
+  transform: scale(1.05);
+}
+.command .submit:active {
+  transform: scale(0.94);
+}
+.feedback {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 95%;
+  border-radius: 14px;
+  padding: 7px 14px;
+  background: #141e31;
+  color: white;
+  font: 0.9rem/1.35 var(--font-sans);
+  text-align: center;
+  box-shadow: 0 1px 4px #13223633;
+}
+.demo-choices {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  margin: 26px auto 0;
+  position: relative;
+  z-index: 6;
+}
+.demo-choices button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  line-height: 1;
+  padding: 12px 16px;
+  background: #ffffffa8;
+  border: 1px solid #aeb9ca90;
+  border-radius: 30px;
+  white-space: nowrap;
+  font-size: 0.925rem;
+  letter-spacing: -0.02em;
+}
+.demo-choices button:hover,
+.demo-choices button.chosen {
+  background: #fff;
+  box-shadow: 0 2px 5px #0e213319;
+  border-color: #8b9aac;
+}
+.demo-choices button.chosen .icon {
+  color: #796000;
+  fill: #ffed9b;
+}
+.ring {
+  position: absolute;
+  z-index: 9;
+  pointer-events: none;
+}
+.pointer-label {
+  position: absolute;
+  pointer-events: none;
+  z-index: 10;
+  font: 700 1.5rem var(--font-hand);
+  white-space: nowrap;
+  transform: rotate(5deg);
+  text-shadow: 0 1px 4px white;
+}
+@media (max-width: 1120px) {
+  .pointer-label {
+    display: none;
+  }
+}
+@media (max-width: 940px) {
+  .demo {
+    width: 90%;
+  }
+  .toolbar {
+    height: 52px;
+  }
+  .work-area {
+    min-height: 316px;
+  }
+  .mac aside {
+    width: 29%;
+  }
+  .mac article {
+    padding-left: 26px;
+    padding-right: 25px;
+  }
+  #doc-title {
+    font-size: 1.68rem;
+  }
+}
+@media (max-width: 720px) {
+  .demo {
+    width: 92%;
+    margin-top: 48px;
+    scroll-margin-top: 30px;
+  }
+  .case {
+    border-radius: 23px;
+    padding: 5px;
+  }
+  .mac {
+    border-radius: 17px;
+  }
+  .toolbar {
+    padding-inline: 12px;
+    gap: 6px;
+  }
+  .tools {
+    gap: 7px;
+  }
+  .lights {
+    gap: 5px;
+    margin: 0 5px 0 1px;
+  }
+  .lights span {
+    width: 10px;
+    height: 10px;
+  }
+  .note-app {
+    font-size: 0.89rem;
+  }
+  .mac aside {
+    display: none;
+  }
+  .show-side aside {
+    display: block;
+    position: absolute;
+    inset: 50px auto 0 0;
+    width: 194px;
+    z-index: 3;
+    box-shadow: 3px 0 9px #1112;
+  }
+  .demo-choices {
+    width: 100%;
+    gap: 6px;
+    margin-top: 19px;
+  }
+  .demo-choices button {
+    font-size: 0.83rem;
+    padding: 10px;
+    gap: 5px;
+  }
+  #checklist button {
+    min-height: 36px;
+  }
+  .pointer-label {
+    display: none;
+  }
+}
+@media (max-width: 520px) {
+  .toolbar {
+    height: 47px;
+    gap: 5px;
+  }
+  .tools {
+    gap: 2px;
+  }
+  .tools button,
+  .toolbar button {
+    height: 30px;
+    min-width: 29px;
+    font-size: 1rem;
+  }
+  .tools .icon,
+  .toolbar .icon {
+    width: 18px;
+  }
+  .show-side aside {
+    inset-block-start: 46px;
+  }
+  .note-app {
+    display: none;
+  }
+  .command {
+    bottom: 15px;
+    width: 92%;
+    gap: 4px;
+    padding: 6px;
+  }
+  .command:is(:focus-within, .busy, .is-over) {
+    width: 97%;
+    padding-block: 9px;
+  }
+  .command input {
+    font-size: 0.88rem;
+  }
+  .command button {
+    width: 30px;
+    height: 30px;
+  }
+  .command button .icon {
+    width: 19px;
+  }
+  .demo-choices {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .demo-choices button {
+    justify-content: center;
+    letter-spacing: -0.025em;
+    font-size: 0.8rem;
+    padding: 12px 0;
+  }
+  .demo-choices .icon {
+    display: none;
+  }
+  .mac article {
+    padding: 13px 20px 151px;
+  }
+  .work-area {
+    min-height: 298px;
+  }
+  .note-date {
+    font-size: 0.76rem;
+  }
+  #doc-title {
+    font-size: 1.52rem;
+  }
+  #checklist button {
+    font-size: 0.94rem;
+  }
+  .floatMenu {
+    top: 43px;
+    right: 8px;
+  }
+}
+@media (max-width: 374px) {
+  .tools button {
+    min-width: 26px;
+  }
+  .command input {
+    font-size: 0.81rem;
+  }
+  .demo-choices button {
+    font-size: 0.75rem;
+  }
+  .mac article {
+    padding-inline: 14px;
+  }
+}

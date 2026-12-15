@@ -1,0 +1,23 @@
+---
+/** /<cluster>/<slug>/ : one page per Markdown file in src/content/<cluster>/. */
+import Article from '../../layouts/Article.astro';
+import { buildLinkIndex, getAllPages, warnMissingRelated } from '../../lib/content';
+import { resolveRelated } from '../../lib/related';
+
+export async function getStaticPaths() {
+  const pages = await getAllPages();
+  const index = buildLinkIndex(pages);
+  return pages.map((page) => {
+    const related = resolveRelated(page.entry.data.related, index, page.ref);
+    warnMissingRelated(page.ref, related.missing);
+    return {
+      params: { cluster: page.cluster, slug: page.slug },
+      props: { page, related },
+    };
+  });
+}
+
+const { page, related } = Astro.props;
+---
+
+<Article page={page} related={related} />

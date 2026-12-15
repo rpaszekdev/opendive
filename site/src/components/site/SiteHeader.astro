@@ -1,0 +1,41 @@
+---
+/**
+ * The floating header: brand, section links, the link to the source on
+ * GitHub, the main button and the menu button. It stays at the top of the
+ * window; once the page is scrolled,
+ * scripts/nav.ts shrinks it to a small pill with the mascot and one button
+ * (see .is-mini in styles/global.css).
+ *
+ * The button is "Get OpenDive". On the landing page the shrunken pill offers
+ * the way back to the demo instead, so that page carries both buttons and the
+ * stylesheet shows one at a time.
+ */
+import { CTA_HREF, CTA_LABEL, REPO_URL } from '../../config';
+import { MAIN_NAV } from '../../data/navigation';
+import Brand from './Brand.astro';
+import GitHubMark from './GitHubMark.astro';
+import Icon from './Icon.astro';
+
+interface Props {
+  home: boolean;
+}
+
+const { home } = Astro.props;
+---
+
+<header class="site-header">
+  <div class="head-pill">
+    <Brand home={home} />
+    <nav class="site-nav" id="nav" aria-label="Main">
+      {MAIN_NAV.map((link) => <a href={link.href}>{link.label}</a>)}
+      <a class="repo" href={REPO_URL} rel="noopener" title="Source code on GitHub"><GitHubMark /><span>GitHub</span></a>
+    </nav>
+    <a class="btn cloud-btn get" href={CTA_HREF} rel="noopener"><Icon name="Download" />{CTA_LABEL}</a>
+    {home && <a class="btn sunny try" href="#demo" data-try><Icon name="Play" />Try the demo</a>}
+    <button class="hamburger" type="button" aria-controls="nav" aria-expanded="false" aria-label="Navigation"><Icon name="Menu" /></button>
+  </div>
+</header>
+
+<script>
+  import '../../scripts/nav';
+</script>

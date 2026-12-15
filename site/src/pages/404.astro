@@ -1,0 +1,20 @@
+---
+import { APP_NAME, DOWNLOAD_PATH } from '../config';
+import { HUB_LINKS } from '../data/navigation';
+import Base from '../layouts/Base.astro';
+
+const TITLE = `Page not found | ${APP_NAME}`;
+const DESCRIPTION = `This page does not exist on the ${APP_NAME} site. Start from the home page, the download page or one of the content hubs.`;
+---
+
+<Base title={TITLE} description={DESCRIPTION} path={null} noindex>
+  <section class="not-found">
+    <h1>Nothing to click here.</h1>
+    <p>This page does not exist. It may have moved, or the link may be wrong.</p>
+    <ul>
+      <li><a href="/">Home</a></li>
+      <li><a href={DOWNLOAD_PATH}>Download for macOS</a></li>
+      {HUB_LINKS.map((link) => <li><a href={link.href}>{link.label}</a></li>)}
+    </ul>
+  </section>
+</Base>

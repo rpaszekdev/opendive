@@ -1,0 +1,40 @@
+---
+/**
+ * The comparison table: feature | OpenDive | them, from the `table` frontmatter.
+ * On phones each row becomes a card; the hidden column names inside the cells show then.
+ */
+import { APP_NAME } from '../../config';
+import type { CompareTableData } from '../../lib/page-schema';
+import { brandMark } from '../site/artwork';
+
+interface Props {
+  table: CompareTableData;
+  id?: string;
+  heading?: string;
+}
+
+const { table, id, heading = 'At a glance' } = Astro.props;
+const mark = await brandMark();
+---
+
+<section class="matrix" id={id}>
+  <h2>{heading}</h2>
+  <table aria-label={`${APP_NAME} compared with ${table.them}`}>
+    <thead>
+      <tr>
+        <th scope="col">Feature</th>
+        <th scope="col"><img src={mark} width="24" height="24" alt="" />{APP_NAME}</th>
+        <th scope="col">{table.them}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {table.rows.map((row) => (
+        <tr>
+          <th scope="row">{row.feature}</th>
+          <td><span aria-hidden="true"><img src={mark} width="20" height="20" alt="" />{APP_NAME}</span>{row.opendive}</td>
+          <td><span aria-hidden="true">{table.them}</span>{row.them}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+</section>

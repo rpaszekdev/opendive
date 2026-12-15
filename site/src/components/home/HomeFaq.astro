@@ -1,0 +1,17 @@
+---
+/** "Good to know.": the questions the FAQPage schema lists, as native accordions. */
+import { HOME_FAQ } from '../../data/faq';
+import Icon from '../site/Icon.astro';
+---
+
+<section class="faq section" id="faq">
+  <div><div class="kicker">FAQ</div><h2>Good to <em>know.</em></h2></div>
+  <div class="answers">
+    {HOME_FAQ.map((item) => (
+      <details>
+        <summary>{item.q}<Icon name="Plus" /></summary>
+        {item.html ? <p set:html={item.html} /> : <p>{item.a}</p>}
+      </details>
+    ))}
+  </div>
+</section>

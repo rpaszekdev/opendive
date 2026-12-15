@@ -1,0 +1,22 @@
+---
+/** Questions as +/× toggles. The answers are also in the page's FAQPage JSON-LD. */
+import type { FaqItem } from '../../lib/page-schema';
+
+interface Props {
+  items: readonly FaqItem[];
+  id?: string;
+  heading?: string;
+}
+
+const { items, id = 'faq', heading = 'Questions and answers' } = Astro.props;
+---
+
+<section id={id}>
+  <h2>{heading}</h2>
+  {items.map((item) => (
+    <details>
+      <summary>{item.q}</summary>
+      <p>{item.a}</p>
+    </details>
+  ))}
+</section>

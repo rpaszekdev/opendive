@@ -1,0 +1,21 @@
+---
+/** The hero on the sky: headline, the resting cursor's dock, the pitch, and the Notes demo. */
+import { APP_NAME } from '../../config';
+import Icon from '../site/Icon.astro';
+import NotesDemo from './NotesDemo.astro';
+---
+
+<section class="opening" aria-label={APP_NAME}>
+  <div class="sky"></div>
+  <div class="intro">
+    <h1>Use your computer<br /><em>at the speed of <span class="marker">thought.<canvas aria-hidden="true" width="620" height="64"></canvas></span></em></h1>
+    <!-- The page script parks the draggable cursor here. -->
+    <div class="dock" id="dock">
+      <canvas class="loose" width="590" height="340" aria-hidden="true"></canvas>
+      <span class="drag-note">drag me!</span>
+    </div>
+    <p>Tell {APP_NAME} what to do on your Mac by voice or text.<br /> It can walk you through a task or do it for you.</p>
+    <button class="btn sunny main-try" id="try" type="button" aria-keyshortcuts="Control+Space"><Icon name="Play" />Try the demo<span class="shortcut" aria-hidden="true"><kbd>⌃</kbd><kbd>Space</kbd></span></button>
+  </div>
+  <NotesDemo />
+</section>

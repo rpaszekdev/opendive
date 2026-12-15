@@ -1,0 +1,36 @@
+---
+/** "You ask. It takes action.": three steps. The first one is rendered here; the script swaps the rest in. */
+import { APP_NAME } from '../../config';
+import { STEPS, type Step } from '../../data/steps';
+import Icon from '../site/Icon.astro';
+
+const first = STEPS[0] as Step;
+const VOICE_LABEL = 'Play the PDF voice example';
+// The spoken name has to contain the words on the keycaps ("control Space"), so that
+// "click Control Space" works for people who steer by voice.
+const KEYS_LABEL = `Press Control Space to ask ${APP_NAME}`;
+---
+
+<section class="how section" id="how">
+  <div class="kicker">How it works</div>
+  <h2>You ask. <em>It takes action.</em></h2>
+  <div class="walkthrough">
+    <div class="steps" role="group" aria-label="Steps">
+      {STEPS.map((step, index) => <button type="button" aria-pressed={index === 0 ? 'true' : 'false'} data-step={index}>{step.tab}</button>)}
+    </div>
+    <div class="stage" data-stage="0">
+      <button type="button" class="keys" aria-label={KEYS_LABEL} aria-keyshortcuts="Control+Space">
+        <kbd><span>⌃</span><small>control</small></kbd>{' '}<kbd><span>Space</span></kbd>
+      </button>
+      <button type="button" class="wave cloud-btn" aria-label={VOICE_LABEL} title={VOICE_LABEL}><Icon name="AudioLines" /><Icon name="AudioLines" /><Icon name="AudioLines" /></button>
+      <div class="mini-target"><Icon name="FileText" />Export as PDF…</div>
+      <div class="written">{first.note}</div>
+      <canvas class="ring" width="600" height="180" aria-hidden="true" hidden></canvas>
+    </div>
+    <div class="explain" aria-live="polite">
+      <h3>{first.title}</h3>
+      <p>{first.body}</p>
+      <button class="plain" id="next-step" type="button">Next step</button>
+    </div>
+  </div>
+</section>
