@@ -23,6 +23,14 @@ export default defineConfig({
   output: 'static',
   trailingSlash: 'always',
   build: { format: 'directory' },
+  vite: {
+    build: {
+      // CSS only. The default floor (Safari 16.4) writes media queries as `width <= 860px`,
+      // which older Safari skips whole, so an iPhone on iOS 15 got the desktop layout; it
+      // also left out the -webkit- name that Safari before 18 needs for the header's blur.
+      cssTarget: ['chrome111', 'edge111', 'firefox114', 'safari15', 'ios15'],
+    },
+  },
   fonts: [
     {
       provider: local,

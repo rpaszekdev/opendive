@@ -48,9 +48,10 @@ export class NotesWindow {
   private readonly saveWindow = $('.save-window');
   private readonly more = $('#more');
 
+  // The page arrives with the first note already drawn (NotesDemo.astro uses the
+  // same functions as draw() below), so there is nothing to draw until a note changes.
   constructor(say: Say) {
     this.say = say;
-    this.draw();
   }
 
   get note(): Note {

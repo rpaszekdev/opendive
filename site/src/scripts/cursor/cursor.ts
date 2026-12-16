@@ -82,8 +82,10 @@ export class DiveCursor {
     actor.className = 'dive-cursor';
     if (actor instanceof HTMLButtonElement) actor.type = 'button';
     else actor.setAttribute('aria-hidden', 'true');
+    // transition:none because this script moves the element every frame. A page rule that
+    // eases every button's transform would leave the body trailing behind its own lace.
     actor.style.cssText =
-      'position:absolute;display:block;left:0;top:0;margin:0;padding:0;border:0;background:none;z-index:12;touch-action:none;user-select:none;line-height:0;-webkit-tap-highlight-color:transparent';
+      'position:absolute;display:block;left:0;top:0;margin:0;padding:0;border:0;background:none;z-index:12;touch-action:none;user-select:none;line-height:0;-webkit-tap-highlight-color:transparent;transition:none';
     if (!button) actor.style.pointerEvents = 'none';
     this.actor = actor;
     this.img = new Image();

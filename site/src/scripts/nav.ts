@@ -20,10 +20,14 @@ if (header) {
     else if (mini && window.scrollY < FULL_BEFORE_PX) header.classList.remove('is-mini');
   };
   window.addEventListener('scroll', sync, { passive: true });
-  sync();
+  // The page can open already scrolled (a reload, a link to a section). Looking
+  // after the first frame is free; looking right now would make the browser lay
+  // out the rest of the page before it has drawn anything.
+  requestAnimationFrame(sync);
 }
 
 if (header && button) {
+  const nav = header.querySelector<HTMLElement>('.site-nav');
   const isOpen = () => header.classList.contains('open');
   const toggle = (show: boolean): void => {
     if (show === isOpen()) return;
@@ -31,14 +35,22 @@ if (header && button) {
     button.setAttribute('aria-expanded', String(show));
     button.innerHTML = iconHtml(show ? 'X' : 'Menu');
   };
-  button.addEventListener('click', () => toggle(!isOpen()));
+  button.addEventListener('click', () => {
+    toggle(!isOpen());
+    // The links come before this button in the page, so Tab from here would skip them.
+    if (isOpen()) nav?.querySelector('a')?.focus();
+  });
   // The button's own click swaps its icon, which takes the clicked <svg> out of
   // the page. The event's path was fixed before that, so it still knows.
   document.addEventListener('click', (event) => {
     if (!event.composedPath().includes(button)) toggle(false);
   });
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') toggle(false);
+    if (event.key !== 'Escape' || !isOpen()) return;
+    // Closing hides the links. If one of them had focus, the button takes it back.
+    const hadFocus = nav?.contains(document.activeElement);
+    toggle(false);
+    if (hadFocus) button.focus();
   });
   let width = window.innerWidth;
   window.addEventListener('resize', () => {

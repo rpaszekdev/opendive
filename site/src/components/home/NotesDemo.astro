@@ -1,8 +1,8 @@
 ---
 /**
  * The sample Notes window the demo runs in. The first note is rendered here
- * so the window is complete before any script runs; src/scripts/home/ then
- * redraws it from the same functions.
+ * so the window is complete before any script runs; src/scripts/home/ takes
+ * it over as it is and redraws with the same functions when a note changes.
  */
 import { checklistHtml, EXAMPLES, noteListHtml, NOTES, type ExampleKey, type Note } from '../../lib/notes';
 import type { IconName } from '../../lib/icons';

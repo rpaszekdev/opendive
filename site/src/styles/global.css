@@ -552,7 +552,10 @@ summary::-webkit-details-marker {
     border-radius: 18px;
     z-index: 22;
     white-space: normal;
-    overflow: visible;
+    /* A phone held sideways is shorter than the list, so the list scrolls inside itself. */
+    max-height: calc(100vh - var(--head-top) - var(--head-h) - 21px);
+    max-height: calc(100dvh - var(--head-top) - var(--head-h) - 21px);
+    overflow: hidden auto;
   }
   .site-nav a {
     padding: 12px;

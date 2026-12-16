@@ -2,7 +2,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const DIST = fileURLToPath(new URL('../../dist', import.meta.url));
+/** The built site. DIST_DIR points the checks at a build made elsewhere (`astro build --outDir`). */
+export const DIST = process.env.DIST_DIR ?? fileURLToPath(new URL('../../dist', import.meta.url));
 
 export interface BuiltPage {
   /** Root-relative URL path, for example "/compare/openai-skydive/". */

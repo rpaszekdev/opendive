@@ -17,6 +17,8 @@ const STRIKE_MS = 225;
 /** The mascot shrinks to the task size in place, then becomes the mini cursor. */
 const SHRINK_MS = 145;
 const HINT = 'Try “Export a PDF”, “Check a task” or “Circle a task”.';
+/** Room to leave between the header and what the demo is about to point at. */
+const HEADER_GAP = 16;
 
 /** What a finished flight points at, and what to say about it. */
 interface Shown {
@@ -84,6 +86,11 @@ export class Demo {
     if (target.closest('.demo,.main-try,.dive-cursor')) return;
     const { mode } = this.hero;
     if (mode === 'settled' || mode === 'demo' || this.notes.menuOpen) this.end();
+  }
+
+  /** Anything above this line may sit under the header, which stays on screen as a bar or a small pill. */
+  private get clearTop(): number {
+    return $('.head-pill').getBoundingClientRect().bottom + HEADER_GAP;
   }
 
   private readonly say = (message: string, duration = 0): void => {
@@ -154,7 +161,7 @@ export class Demo {
     if (!valid()) return;
     cursor.setTask(true);
     const view = demo.getBoundingClientRect();
-    const scroll = view.y < 26 || view.bottom > window.innerHeight - 20;
+    const scroll = view.y < this.clearTop || view.bottom > window.innerHeight - 20;
     if (scroll) demo.scrollIntoView({ block: 'center', behavior: motion.matches ? 'instant' : 'smooth' });
     if (voice) {
       this.say('Sample voice request…');
@@ -250,7 +257,7 @@ export class Demo {
     this.request.focus({ preventScroll: true });
     this.request.select();
     const box = this.command.getBoundingClientRect();
-    if (box.top < 60 || box.bottom > window.innerHeight - 60) {
+    if (box.top < this.clearTop || box.bottom > window.innerHeight - 60) {
       this.demo.scrollIntoView({ block: 'center', behavior: motion.matches ? 'instant' : 'smooth' });
     }
   }

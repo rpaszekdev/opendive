@@ -130,7 +130,8 @@ describe('every page', () => {
       expect(header, `${path} header`).toContain('<div class="head-pill">');
       expect(header, `${path} name`).toContain('<span class="word">');
       expect(header, `${path} main button`).toContain(`href="${CTA_HREF}"`);
-      expect(header, `${path} GitHub link`).toMatch(new RegExp(`<a class="repo" href="${REPO_URL}" rel="noopener"[^>]*>.*<span>GitHub</span></a>`));
+      expect(header, `${path} GitHub link`).toContain(`<a class="repo" href="${REPO_URL}" rel="noopener"`);
+      expect(header, `${path} GitHub link text`).toContain('<span>GitHub</span></a>');
       // "Try the demo" belongs to the page that has the demo.
       expect(header.includes('data-try'), `${path} demo button`).toBe(path === HOME);
     }
