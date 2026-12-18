@@ -1,7 +1,9 @@
+import AppKit
 import SwiftUI
 
-/// The Drop: a circle (r 9, centre 16,16 in a 28 pt box) with a tangent point
-/// at (3, 3), which is the hotspot.
+/// The Drop: Freefall's mark, a circle (r 9, centre 16,16 in a 28 pt box) with a
+/// tangent point at (3, 3). The cursor is the mascot sprite now; the app's own
+/// mark still uses this shape.
 public struct DropShape: Shape {
     public init() {}
     public func path(in rect: CGRect) -> Path {
@@ -19,121 +21,106 @@ public struct DropShape: Shape {
     }
 }
 
-/// Inner glyph: pause bars, check or "!".
-struct BuddyGlyph: View {
+/// What a state adds to the mascot: pause bars, "!" or a check on a small coloured disc.
+struct BuddyBadge: View {
     let state: BuddyState
-    var body: some View {
-        Group {
-            switch state {
-            case .paused, .waiting:
-                HStack(spacing: 2.2) {
-                    RoundedRectangle(cornerRadius: 0.8).frame(width: 2.2, height: 7)
-                    RoundedRectangle(cornerRadius: 0.8).frame(width: 2.2, height: 7)
-                }
-            case .error:
-                Text("!").font(.system(size: 10, weight: .heavy))
-            case .done:
-                Image(systemName: "checkmark").font(.system(size: 7.5, weight: .heavy))
-            default:
-                EmptyView()
-            }
+
+    var color: Color? {
+        switch state {
+        case .waiting, .paused: return Theme.Palette.hold
+        case .error: return Theme.Palette.cutaway
+        case .done: return Theme.Palette.landed
+        default: return nil
         }
-        .foregroundStyle(.white)
-        .position(x: 16, y: 16)
-        .transition(.scale.combined(with: .opacity))
+    }
+
+    var body: some View {
+        if let color {
+            ZStack {
+                Circle().fill(color)
+                Circle().stroke(.white, lineWidth: 1.2)
+                Group {
+                    switch state {
+                    case .paused, .waiting:
+                        HStack(spacing: 1.8) {
+                            RoundedRectangle(cornerRadius: 0.7).frame(width: 1.9, height: 5.6)
+                            RoundedRectangle(cornerRadius: 0.7).frame(width: 1.9, height: 5.6)
+                        }
+                    case .error:
+                        Text("!").font(.system(size: 8.5, weight: .heavy))
+                    default:
+                        Image(systemName: "checkmark").font(.system(size: 6.5, weight: .heavy))
+                    }
+                }
+                .foregroundStyle(.white)
+            }
+            .frame(width: 13, height: 13)
+            .transition(.scale.combined(with: .opacity))
+        }
     }
 }
 
-/// The companion body with its state effects. 28 x 28, tip at (3, 3).
+/// The companion: the yellow mascot with its state effects, `size` points
+/// square, hotspot at 7% / 6% of it (`CursorGeometry.tip`). The effects were
+/// laid out for 28 points and scale with it.
 public struct BuddyView: View {
     public let state: BuddyState
     public var micLevel: Double = 0
     public var time: Double = 0
     public var breath: Double = 0
     public var burst: Double? = nil  // seconds since a done burst started
+    public var size: CGFloat = 28
 
-    public init(state: BuddyState, micLevel: Double = 0, time: Double = 0, breath: Double = 0, burst: Double? = nil) {
+    public init(state: BuddyState, micLevel: Double = 0, time: Double = 0, breath: Double = 0, burst: Double? = nil,
+                size: CGFloat = 28)
+    {
         self.state = state
         self.micLevel = micLevel
         self.time = time
         self.breath = breath
         self.burst = burst
-    }
-
-    var glow: (Color, CGFloat, CGFloat) {
-        switch state {
-        case .waiting, .paused: return (Theme.Palette.hold.opacity(0.45), 7, 4)
-        case .error: return (Theme.Palette.cutaway.opacity(0.4), 6, 4)
-        case .working: return (Theme.Palette.canopy.opacity(0.55), 10, 6)
-        default: return (Theme.Palette.canopy.opacity(0.40), 6, 4)
-        }
+        self.size = size
     }
 
     public var body: some View {
         let reduce = Theme.Motion.reduce
+        let k = size / 28
+        let mid = CGPoint(x: size * 0.5, y: size * 0.52)  // the middle of the mascot's body
         ZStack {
             if state == .listening {
                 let lv = micLevel
-                Circle().stroke(Theme.Palette.canopy, lineWidth: 1.6)
-                    .frame(width: 22, height: 22)
+                Circle().stroke(Theme.Palette.marker, lineWidth: 1.6 * k)
+                    .frame(width: 26 * k, height: 26 * k)
                     .scaleEffect(reduce ? 1.3 : 1 + lv * 0.9)
-                    .opacity(reduce ? 0.2 + lv * 0.5 : 0.55)
-                    .position(x: 16, y: 16)
+                    .opacity(reduce ? 0.2 + lv * 0.5 : 0.6)
+                    .position(mid)
                 if !reduce {
-                    Circle().stroke(Theme.Palette.canopy, lineWidth: 1.2)
-                        .frame(width: 22, height: 22)
+                    Circle().stroke(Theme.Palette.marker, lineWidth: 1.2 * k)
+                        .frame(width: 26 * k, height: 26 * k)
                         .scaleEffect(1.3 + lv * 1.3)
-                        .opacity(0.22)
-                        .position(x: 16, y: 16)
+                        .opacity(0.25)
+                        .position(mid)
                 }
             }
             if let b = burst, b < 0.6 {
-                Circle().stroke(Theme.Palette.landed, lineWidth: 2)
-                    .frame(width: 22, height: 22)
+                Circle().stroke(Theme.Palette.landed, lineWidth: 2 * k)
+                    .frame(width: 26 * k, height: 26 * k)
                     .scaleEffect(0.6 + 1.6 * (b / 0.6))
                     .opacity(0.5 * (1 - b / 0.6))
-                    .position(x: 16, y: 16)
+                    .position(mid)
             }
-            // Two stacked fills so state colour crossfades instead of interpolating gradients.
-            DropShape().fill(Theme.Gradient.body(for: .idle)).opacity(state.usesCanopy ? 1 : 0)
-            DropShape().fill(Theme.Gradient.body(for: state)).opacity(state.usesCanopy ? 0 : 1)
-            if state == .thinking {
-                ShimmerBand(time: time).frame(width: 28, height: 28).clipped().mask(DropShape())
-            }
-            Ellipse().fill(.white.opacity(0.35)).frame(width: 9, height: 6)
-                .rotationEffect(.degrees(-45)).position(x: 12.5, y: 12.5)
-            if Theme.Accessibility.increaseContrast {
-                DropShape().stroke(Theme.Palette.ink.opacity(0.6), lineWidth: 2.6)
-            }
-            DropShape().stroke(.white.opacity(0.95), lineWidth: 1.6)
-            BuddyGlyph(state: state)
+            Image(nsImage: CursorSprite.image).resizable().interpolation(.high)
+                .frame(width: size, height: size)
+                // The site's two drop shadows, given there for a 40 px cursor.
+                .shadow(color: Color(nsColor: NSColor(hex: 0x351803, alpha: 0.125)), radius: size / 40, y: 3 * size / 40)
+                .shadow(color: Color(nsColor: NSColor(hex: 0x30290B, alpha: 0.13)), radius: 3.5 * size / 40, y: 7 * size / 40)
+            BuddyBadge(state: state).scaleEffect(k).position(x: size * 0.8, y: size * 0.86)
         }
-        .frame(width: 28, height: 28)
-        .compositingGroup()
-        .shadow(color: glow.0, radius: glow.1, y: glow.2)
-        .scaleEffect(1 + 0.035 * breath, anchor: UnitPoint(x: 16 / 28, y: 16 / 28))
+        .frame(width: size, height: size)
+        .scaleEffect(1 + 0.035 * breath, anchor: UnitPoint(x: 0.5, y: 0.52))
         .offset(y: -1.5 * breath)
         .animation(.easeInOut(duration: Theme.Duration.fast), value: state)
         .accessibilityHidden(true)
-    }
-}
-
-extension BuddyState {
-    var usesCanopy: Bool { !(self == .waiting || self == .paused || self == .error) }
-}
-
-/// A light band sweeping across at 115 degrees every 1.1 s.
-struct ShimmerBand: View {
-    let time: Double
-    var body: some View {
-        let phase: Double = time.truncatingRemainder(dividingBy: 1.1) / 1.1
-        let colors: [Color] = [Color.clear, Color.white.opacity(0.8), Theme.Palette.sky.opacity(0.5), Color.clear]
-        let x: CGFloat = -24 + 48 * CGFloat(phase)
-        return LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
-            .frame(width: 14, height: 48)
-            .rotationEffect(.degrees(25))
-            .offset(x: x)
-            .frame(width: 28, height: 28)
     }
 }
 
@@ -169,7 +156,7 @@ public struct LabelPill: View {
         .padding(.leading, 10)
         .padding(.trailing, 4)
         .frame(height: 26)
-        .floatingSurface(Capsule(), material: .ultraThinMaterial)
+        .overlaySurface(Capsule())
         .fixedSize()
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Freefall, \(text)")
@@ -236,7 +223,7 @@ public struct ConfirmPill: View {
         .padding(.leading, 6)
         .padding(.trailing, 6)
         .frame(height: 34)
-        .floatingSurface(Capsule(), material: .ultraThinMaterial)
+        .overlaySurface(Capsule())
         .fixedSize()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Freefall wants to \(summary.lowercased()) in \(secs) seconds")
@@ -302,7 +289,7 @@ public struct SpeechBubble: View {
         .padding(.vertical, 9)
         .padding(.leading, 12 + (tailOnLeft ? 8 : 0))
         .padding(.trailing, 12 + (tailOnLeft ? 0 : 8))
-        .floatingSurface(BubbleShape(tailOnLeft: tailOnLeft), material: .regularMaterial)
+        .overlaySurface(BubbleShape(tailOnLeft: tailOnLeft))
         .opacity(bubble.opacity(at: time))
         .offset(y: -4 * (1 - bubble.opacity(at: time)))
         .accessibilityHidden(true)

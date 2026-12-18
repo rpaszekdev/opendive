@@ -160,11 +160,39 @@ public final class Executor {
 
     // MARK: - Target resolution
 
+    /// The app the last `open` started. The keys that follow are for it, even while it is still
+    /// coming up behind the others (in the background it is opened without being brought forward).
+    var opened: String?
+
+    /// A new request starts from the app in front, not from where the last one ended.
+    public func newRequest() {
+        if !held.isEmpty { releaseAll() }  // while it still knows which app holds them
+        lastPID = nil
+        opened = nil
+    }
+
+    static func pid(ofAppAt path: String) -> pid_t? {
+        NSWorkspace.shared.runningApplications.first { $0.bundleURL?.path == path }?.processIdentifier
+    }
+
+    /// What has the keyboard in the app a command with no point of its own goes to.
+    public func keyboardFrame() -> CGRect? {
+        targetPID(at: nil).flatMap(Self.keyboardFrame(pid:))
+    }
+
+    /// An app's focused element, else its front window; nil when macOS tells neither.
+    public static func keyboardFrame(pid: pid_t) -> CGRect? {
+        let app = AXNode.application(pid: pid)
+        let frame = app.focused?.frame ?? app.node(kAXFocusedWindowAttribute)?.frame ?? app.windows.first?.frame
+        return frame.flatMap { $0.width > 0 && $0.height > 0 ? $0 : nil }
+    }
+
     public func targetPID(at point: CGPoint?) -> pid_t? {
         if let name = targetApp {
             return Apps.find(name)?.processIdentifier
         }
         if let p = point, let pid = Apps.pidAt(p, excluding: [ownPID]) { return pid }
+        if let pid = opened.flatMap(Self.pid(ofAppAt:)) { return pid }
         if let last = lastPID { return last }
         if let f = Apps.frontmost?.processIdentifier, f != ownPID { return f }
         return nil
@@ -528,7 +556,10 @@ public final class Executor {
             return ExecOutcome(ok: true, via: "dry-run", postedAt: clock.now(), observed: ["open": kind])
         }
         let t = clock.now()
-        if let err = performOpen(target, mode == .drive) { return fail(err) }
+        // With no target app the user asked for this app itself: bring it forward, so the screen and the
+        // element list the planner gets next are its own. With one, it opens behind what they are doing.
+        if let err = performOpen(target, mode == .drive || targetApp == nil) { return fail(err) }
+        if case .app(let path) = target { opened = path }
         return ExecOutcome(ok: true, via: "workspace", postedAt: t, observed: ["open": kind])
     }
 

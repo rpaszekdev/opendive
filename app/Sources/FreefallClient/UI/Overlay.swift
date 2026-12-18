@@ -57,31 +57,17 @@ struct OverlayRootView: View {
         ZStack(alignment: .topLeading) {
             Color.clear
             if !model.ink.isEmpty { InkLayer(inks: model.ink, origin: origin, time: pose.time) }
-            if !pose.trail.isEmpty && !Theme.Motion.reduce {
-                Canvas { ctx, _ in
-                    for d in pose.trail {
-                        let p = local(d.point)
-                        ctx.fill(Path(ellipseIn: CGRect(x: p.x - d.size / 2, y: p.y - d.size / 2, width: d.size, height: d.size)),
-                                 with: .color(Theme.Palette.canopy.opacity(d.alpha)))
-                    }
-                }
-                .allowsHitTesting(false)
-            }
-            if let r = model.ripple {
-                let k = max(0, (pose.time - r.time) / 0.6)
-                Circle().stroke(Theme.Palette.canopy, lineWidth: 2)
-                    .frame(width: 26, height: 26)
-                    .scaleEffect(0.4 + 1.2 * k)
-                    .opacity(max(0, 0.7 * (1 - k)))
-                    .position(local(r.point))
-                    .allowsHitTesting(false)
+            if !pose.lace.strokes.isEmpty && model.visible {
+                LaceLayer(lace: pose.lace, origin: origin)
             }
             if model.visible && onThisScreen {
+                let side = Theme.Buddy.size, hot = UnitPoint(x: CursorGeometry.tip.x, y: CursorGeometry.tip.y)
+                // Turned and squashed about the hotspot, so the tip stays on its target.
                 BuddyView(state: model.state, micLevel: model.micLevel, time: pose.time, breath: pose.breath,
-                          burst: model.burstStart.map { pose.time - $0 })
-                    .scaleEffect(pose.scale, anchor: UnitPoint(x: 16 / 28, y: 16 / 28))
-                    .rotationEffect(.degrees(pose.tilt), anchor: UnitPoint(x: 16 / 28, y: 16 / 28))
-                    .position(x: tip.x - 3 + 14 + pose.shake, y: tip.y - 3 + 14)
+                          burst: model.burstStart.map { pose.time - $0 }, size: side)
+                    .scaleEffect(pose.scale, anchor: hot)
+                    .rotationEffect(.radians(pose.tilt), anchor: hot)
+                    .position(x: tip.x - Theme.Buddy.tip.x + side / 2 + pose.shake, y: tip.y - Theme.Buddy.tip.y + side / 2)
                     .allowsHitTesting(false)
                 if let b = model.bubble {
                     let flip = center.x + 24 + 240 > size.width
@@ -111,6 +97,30 @@ struct OverlayRootView: View {
     }
 }
 
+/// The shoelace behind the cursor: a brown line with a yellow one on it, both
+/// thinner and fainter toward the loose end.
+struct LaceLayer: View {
+    let lace: LaceShape
+    let origin: CGPoint
+
+    var body: some View {
+        Canvas { ctx, _ in
+            let passes: [(Color, Double, Double)] = [(Theme.Palette.laceShade, 3.85, 0.61), (Theme.Palette.lace, 2.45, 0.96)]
+            for (color, width, opacity) in passes {
+                for s in lace.strokes {
+                    var p = Path()
+                    p.move(to: CGPoint(x: s.from.x - origin.x, y: s.from.y - origin.y))
+                    p.addQuadCurve(to: CGPoint(x: s.to.x - origin.x, y: s.to.y - origin.y),
+                                   control: CGPoint(x: s.control.x - origin.x, y: s.control.y - origin.y))
+                    ctx.stroke(p, with: .color(color.opacity(lace.alpha * s.strength * opacity)),
+                               style: StrokeStyle(lineWidth: width * lace.weight * (0.23 + 0.77 * s.strength), lineCap: .round, lineJoin: .round))
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
 /// All ink on one screen, drawn in one canvas. Shapes are clipped to their
 /// `clip` rects (the target app's windows); labels are not, so a label next
 /// to a window edge stays readable.
@@ -131,59 +141,82 @@ struct InkLayer: View {
                     c.clip(to: p)
                 }
                 switch ink.shape {
-                case "circle":
-                    c.stroke(Path(ellipseIn: r), with: .color(ink.color), lineWidth: 3)
+                case "circle":  // the ring the cursor draws by hand, as far as the pen has got
+                    var p = Path()
+                    p.addLines(HandOval.stroke(in: r, progress: ink.progress(at: time)))
+                    Self.marker(&c, p, Theme.Palette.marker, width: 4.2)
                 case "highlight":
                     let p = Path(roundedRect: r.insetBy(dx: -3, dy: -3), cornerRadius: 6)
                     c.fill(p, with: .color(ink.color.opacity(0.14)))
-                    c.stroke(p, with: .color(ink.color), lineWidth: 2.5)
+                    Self.marker(&c, p, ink.color, width: 2.5)
                 case "arrow":
                     guard let e = ink.end else { continue }
                     Self.arrow(&c, from: r.origin, to: CGPoint(x: e.x - origin.x, y: e.y - origin.y), color: ink.color)
                 case "label":
-                    Self.label(&c, ink.text ?? "", near: r, size: size, color: ink.color)
+                    Self.label(&c, ink.text ?? "", near: r, size: size)
                 case "text":
-                    c.draw(c.resolve(Text(ink.text ?? "").font(Theme.Typography.headline).foregroundColor(ink.color)),
-                           at: CGPoint(x: r.midX, y: r.midY))
+                    Self.hand(&c, ink.text ?? "", at: CGPoint(x: r.midX, y: r.midY), anchor: .center)
                 default:  // rect (inspect)
-                    c.stroke(Path(roundedRect: r, cornerRadius: 6), with: .color(ink.color),
-                             style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                    Self.marker(&c, Path(roundedRect: r, cornerRadius: 6), ink.color, width: 2, dash: [6, 4])
                 }
             }
         }
         .allowsHitTesting(false)
     }
 
-    static func arrow(_ c: inout GraphicsContext, from a: CGPoint, to b: CGPoint, color: Color) {
-        let angle = atan2(b.y - a.y, b.x - a.x), head: CGFloat = 14
-        var line = Path()
-        line.move(to: a)
-        line.addLine(to: CGPoint(x: b.x - cos(angle) * head * 0.6, y: b.y - sin(angle) * head * 0.6))
-        c.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: 3, lineCap: .round))
-        var tip = Path()
-        tip.move(to: b)
-        tip.addLine(to: CGPoint(x: b.x - cos(angle - .pi / 7) * head, y: b.y - sin(angle - .pi / 7) * head))
-        tip.addLine(to: CGPoint(x: b.x - cos(angle + .pi / 7) * head, y: b.y - sin(angle + .pi / 7) * head))
-        tip.closeSubpath()
-        c.fill(tip, with: .color(color))
+    /// A marker line: a darker edge under the colour, so yellow also reads on a white page.
+    static func marker(_ c: inout GraphicsContext, _ p: Path, _ color: Color, width: CGFloat, dash: [CGFloat] = []) {
+        let style = { (w: CGFloat) in StrokeStyle(lineWidth: w, lineCap: .round, lineJoin: .round, dash: dash) }
+        c.stroke(p, with: .color(Theme.Palette.markerShade), style: style(width + 1.3))
+        c.stroke(p, with: .color(color), style: style(width))
     }
 
-    /// A bubble below the target (above it near the bottom edge), kept on screen.
-    static func label(_ c: inout GraphicsContext, _ text: String, near r: CGRect, size: CGSize, color: Color) {
+    /// A line and two barbs, as a marker draws an arrow.
+    static func arrow(_ c: inout GraphicsContext, from a: CGPoint, to b: CGPoint, color: Color) {
+        let angle = atan2(b.y - a.y, b.x - a.x), head: CGFloat = 14
+        var p = Path()
+        p.move(to: a)
+        p.addLine(to: b)
+        for side: CGFloat in [-1, 1] {
+            let barb = angle + side * .pi / 7
+            p.move(to: CGPoint(x: b.x - cos(barb) * head, y: b.y - sin(barb) * head))
+            p.addLine(to: b)
+        }
+        marker(&c, p, color, width: 3.2)
+    }
+
+    /// Handwriting in night blue with a white edge round every letter, so it
+    /// reads on a light app and on a dark one. On the site it is the same hand
+    /// with a white glow.
+    static func hand(_ c: inout GraphicsContext, _ text: String, at p: CGPoint, anchor: UnitPoint, tilt: Angle = .zero) {
         guard !text.isEmpty else { return }
-        let t = c.resolve(Text(text).font(Theme.Typography.headline).foregroundColor(.white))
-        let m = t.measure(in: CGSize(width: 280, height: 60))
-        let w = m.width + 20, h = m.height + 10
-        let below = r.maxY + 10 + h < size.height
-        let x = min(max(8, r.midX - w / 2), size.width - w - 8)
-        let y = below ? r.maxY + 10 : r.minY - 10 - h
-        let box = CGRect(x: x, y: y, width: w, height: h)
-        c.fill(Path(roundedRect: box, cornerRadius: h / 2), with: .color(color))
-        c.draw(t, in: box.insetBy(dx: 10, dy: 5))
+        let words = Text(text).font(Theme.Typography.hand(24))
+        let ink = c.resolve(words.foregroundColor(Theme.Palette.night)), edge = c.resolve(words.foregroundColor(.white))
+        var g = c
+        g.translateBy(x: p.x, y: p.y)
+        g.rotate(by: tilt)
+        var glow = g
+        glow.addFilter(.shadow(color: .white, radius: 3))
+        glow.draw(edge, at: .zero, anchor: anchor)
+        for i in 0..<8 {  // the edge: the same words in white, a point and a half out, all round
+            let a = Double(i) * .pi / 4
+            g.draw(edge, at: CGPoint(x: cos(a) * 1.5, y: sin(a) * 1.5), anchor: anchor)
+        }
+        g.draw(ink, at: .zero, anchor: anchor)
+    }
+
+    /// The label of a target: to its right and tilted 5°, as on the site; to
+    /// the left when the screen ends there.
+    static func label(_ c: inout GraphicsContext, _ text: String, near r: CGRect, size: CGSize) {
+        let m = c.resolve(Text(text).font(Theme.Typography.hand(24))).measure(in: CGSize(width: CGFloat.infinity, height: CGFloat.infinity))
+        let gap: CGFloat = 28
+        let right = r.maxX + gap + m.width < size.width - 8
+        let x = right ? r.maxX + gap : max(8, r.minX - gap - m.width)
+        let y = min(max(8 + m.height / 2, r.midY), size.height - 8 - m.height / 2)
+        hand(&c, text, at: CGPoint(x: x, y: y), anchor: .leading, tilt: .degrees(5))
     }
 }
 
-/// Confirmation pill when a confirm is pending, else the label pill.
 struct PillContent: View {
     @ObservedObject var model: BuddyModel
     let time: Double

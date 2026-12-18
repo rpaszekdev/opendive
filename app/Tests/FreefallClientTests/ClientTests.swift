@@ -546,7 +546,7 @@ import Testing
         let s = CGPoint(x: 100, y: 500), t = CGPoint(x: 700, y: 500)
         let f = Flight.plan(from: s, to: t, at: 0)
         #expect(f.control.y < 500)  // over, never under
-        #expect(f.duration >= 0.55 && f.duration <= 1.2)
+        #expect(f.duration >= 0.35 && f.duration <= 0.74)  // as quick as the site's cursor
         let end = f.pose(at: f.duration)
         #expect(abs(end.point.x - 700) < 0.01 && abs(end.point.y - 500) < 0.01)
         let mid = f.pose(at: f.duration / 2)
