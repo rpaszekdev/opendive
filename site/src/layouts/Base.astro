@@ -4,6 +4,7 @@ import { Font } from 'astro:assets';
 import Analytics from '@vercel/analytics/astro';
 import Seo, { type Props as SeoProps } from '../components/seo/Seo.astro';
 import Artwork from '../components/site/Artwork.astro';
+import ForSale from '../components/site/ForSale.astro';
 import PostHog from '../components/site/PostHog.astro';
 import SiteFooter from '../components/site/SiteFooter.astro';
 import SiteHeader from '../components/site/SiteHeader.astro';
@@ -41,6 +42,7 @@ const analyticsEnabled = Boolean(process.env.VERCEL);
   </head>
   <body class={bodyClass}>
     <a class="skip" href={skip.href}>{skip.label}</a>
+    <ForSale />
     <SiteHeader home={home} />
     <main id="main">
       <slot />

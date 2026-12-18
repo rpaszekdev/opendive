@@ -1,0 +1,37 @@
+---
+/** The strip at the very top of every page: the project is for sale. */
+const email = 'r.f.developer@gmail.com';
+const mail = `mailto:${email}?subject=${encodeURIComponent('Buying opendive.sh')}`;
+---
+
+<aside class="for-sale" aria-label="This project is for sale">
+  <p>
+    <strong>For sale, $499:</strong> the opendive.sh domain, this website and the GitHub repo.
+    <a href={mail}>{email}</a>
+  </p>
+</aside>
+
+<style>
+  .for-sale {
+    position: relative;
+    z-index: 21; /* above the sticky header while both are on screen */
+    padding: 8px 16px;
+    background: var(--ink);
+    color: #fff;
+    font: 500 14px/1.4 var(--font-sans, system-ui, sans-serif);
+    text-align: center;
+  }
+  .for-sale p {
+    margin: 0;
+  }
+  .for-sale a {
+    margin-left: 6px;
+    color: var(--warm);
+    text-underline-offset: 3px;
+    overflow-wrap: anywhere;
+  }
+  .for-sale a:focus-visible {
+    outline: 2px solid var(--warm);
+    outline-offset: 2px;
+  }
+</style>
