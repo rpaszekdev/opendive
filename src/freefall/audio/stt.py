@@ -2,6 +2,7 @@
 
   openai:<model>      OpenAI /v1/audio/transcriptions (e.g. gpt-4o-mini-transcribe)
   groq:<model>        any OpenAI-compatible transcription endpoint via base_urls
+  mistral:<model>     Mistral /v1/audio/transcriptions (e.g. voxtral-mini-latest)
   openai-compatible:<model>  a local or self-hosted server; the key is optional
   gemini:<model>      Google Gemini generateContent with inline WAV audio
   fake:<text>         returns fixed text (tests)
@@ -42,6 +43,9 @@ KEYLESS_VENDORS = {"openai-compatible"}
 
 
 class OpenAITranscription:
+    # Form fields sent next to the model and the file.
+    extra_fields = {"response_format": "json"}
+
     def __init__(self, model: str, api_key: str | None, base_url: str, vendor: str = "openai"):
         self.model = model
         self.vendor = vendor
@@ -57,14 +61,19 @@ class OpenAITranscription:
         resp = await client(self.base_url).post(
             f"{self.base_url}/audio/transcriptions",
             headers={"authorization": f"Bearer {self._key}"} if self._key else {},
-            data={"model": self.model, "response_format": "json"},
+            data={"model": self.model, **self.extra_fields},
             files={"file": ("audio.wav", pcm_to_wav(pcm, rate), "audio/wav")},
             timeout=httpx.Timeout(30.0),
         )
         self.last_ms = (time.perf_counter() - t0) * 1000
         if resp.status_code >= 400:
-            raise RuntimeError(f"STT HTTP {resp.status_code}: {resp.text[:200]}")
+            raise RuntimeError(f"STT HTTP {resp.status_code}: {_safe_error_text(resp.content, 200)}")
         return (resp.json().get("text") or "").strip()
+
+
+class MistralTranscription(OpenAITranscription):
+    """The same upload; `response_format` is OpenAI's and not a field of Mistral's endpoint."""
+    extra_fields: dict = {}
 
 
 class GeminiTranscription:
@@ -136,6 +145,8 @@ def make_stt(spec: str, config: Config) -> STT:
         return FakeSTT(model)
     if vendor in {"openai", "groq", "openai-compatible"}:
         return OpenAITranscription(model, config.api_key(vendor), config.base_url(vendor), vendor)
+    if vendor == "mistral":
+        return MistralTranscription(model, config.api_key("mistral"), config.base_url("mistral"), "mistral")
     if vendor == "gemini":
         return GeminiTranscription(model, config.api_key("gemini"), config.base_url("gemini"))
     raise ValueError(f"unknown STT {spec!r}")

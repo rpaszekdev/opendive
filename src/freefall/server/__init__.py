@@ -20,6 +20,7 @@ from pathlib import Path
 from websockets.asyncio.server import serve as listen
 from websockets.exceptions import ConnectionClosed, InvalidMessage, InvalidUpgrade
 
+from ..brain.skills import open_store
 from .dispatch import DryRunOnly
 from .session import Session
 
@@ -45,12 +46,14 @@ class Hub:
     def __init__(self, cfg):
         self.cfg = cfg
         self.sessions = set()
+        self.skills = open_store(cfg)  # shared by this brain's sessions
 
     async def websocket(self, ws):
         if ws.request.path != "/v1/session":
             await ws.close(1008, "expected /v1/session")
             return
         s = Session(self.cfg, ws)
+        s.skills = self.skills
         try:
             raw = await asyncio.wait_for(ws.recv(), 10)
             if not isinstance(raw, str):
@@ -62,6 +65,7 @@ class Hub:
                 raise ValueError
             await s.create(first["data"])
             self.sessions.add(s)
+            refused = None
             async for msg in ws:
                 try:
                     await s.receive(msg)
@@ -77,7 +81,11 @@ class Hub:
                     SyntaxError,
                     struct.error,
                     OSError,
-                ):
+                ) as exc:
+                    why = f"{type(exc).__name__}: {exc}"
+                    if why != refused:  # a refused frame comes again four times a second
+                        refused = why
+                        s.failed("event refused", exc)
                     await s.emit(
                         "error",
                         code="bad_event",

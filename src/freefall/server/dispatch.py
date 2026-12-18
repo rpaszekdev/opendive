@@ -6,9 +6,11 @@ from io import BytesIO
 from PIL import Image
 from ..act.quartz import DryRunBackend
 from ..act.executor import Executor, ExecResult
-from ..brain.loop import Brain
+from ..brain.loop import REPLAN_NOTE, Brain
 from ..clock import ActionTiming
-from ..commands import COORD_VERBS, ELEMENT_REF_VERBS, GUIDE_VERBS, MUTATING, Command, describe_command, parse_line
+from ..commands import (
+    COORD_VERBS, ELEMENT_REF_VERBS, GUIDE_VERBS, MUTATING, NAMED_VERBS, Command, describe_command, parse_line,
+)
 from ..safety.gate import SafetyGate
 
 
@@ -176,6 +178,12 @@ class WireSink(Executor):
         return ExecResult(cmd, posted_t=s.clock.now())
 
 
+# Errors that mean the client re-read the element and refused before acting:
+# it moved or is gone, or it is disabled. Nothing happened in the app, so the
+# planner plans again. Any other failed command still stops the run.
+REFUSED_BY_CLIENT = frozenset({"stale_target", "element_disabled"})
+
+
 class SessionBrain(Brain):
     def frontmost_app(self):
         """The client's last report (client.state); None in Private mode when
@@ -184,16 +192,26 @@ class SessionBrain(Brain):
         return name if isinstance(name, str) else None
 
     async def _dispatch(self, cmd, timing, frame, assessment=None):
-        if cmd.verb == "point" or self.refuses(cmd):
+        if cmd.verb in ("point", "expect") or self.refuses(cmd):
             # Not sent to the client: the pointer lane returns lines, and each
             # one comes back through this method (cmd id, gate, client ack).
+            # `expect` is checked here, against the element tables.
             # Guide mode refuses acting lines before they get a command id.
             return await Brain._dispatch(self, cmd, timing, frame, assessment)
         s = self.executor.s
         if self.interrupted.is_set() or self.killswitch.stopped:
+            if self._replan_note:  # the planner sees which of its lines never ran
+                self.confirmed.append(f"{cmd.as_written} (skipped: an earlier line failed)")
             if assessment:
                 assessment.cancel()
             return
+        if cmd.verb in NAMED_VERBS:
+            # Bound before it gets a command id: a name that is not on screen
+            # is a failed step for the planner, never a command for the client.
+            bound = await self._bind(cmd, timing, frame)
+            if bound is None:
+                return
+            cmd, assessment = bound
         if not s.local:
             self.executor.held.keys = list(s.state.get("held", []))
         s.serial += 1
@@ -206,9 +224,16 @@ class SessionBrain(Brain):
         if error or timing.extra.get("verdict") == "deny":
             self._done_summary = None
             self.interrupt("command rejected")
+            if error in REFUSED_BY_CLIENT:
+                # The client did nothing: the planner reads the screen again.
+                self._replan_note, self._need_image = REPLAN_NOTE, True
             if error == "stale_target":
+                # The element is gone or changed and has no twin in the newest
+                # table (Brain._dispatch looked).
                 if not await s.ring.wait_for(lambda f: f.seq > frame.seq, 5):
                     self.killswitch.trigger("no fresh frame")
+            elif error in REFUSED_BY_CLIENT:
+                pass
             else:
                 self.killswitch.trigger("command failed or denied")
 
@@ -229,6 +254,8 @@ class SessionBrain(Brain):
     async def report_updates(self):
         """Re-send clocks that gained app response or feedback since."""
         for t in self.timings:
+            if "cmd_id" not in t.extra:
+                continue  # never sent to the client (a name that was not there, an expect): no clocks to report
             if t.app_response_t is not None and t.extra.get("reported") != (
                 t.app_response_t,
                 t.feedback_t,

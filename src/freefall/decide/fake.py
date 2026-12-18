@@ -12,7 +12,7 @@ class FakeDecider:
     name = "fake"
 
     def __init__(self, answers: dict[str, Any] | None = None, delay_s: float = 0.0):
-        # name -> probability (predicate) | choice str (choice) | score float (score)
+        # name -> probability (predicate) | choice str or {option: probability} (choice) | score float (score)
         self.answers = answers or {}
         self.delay_s = delay_s
         self.calls: list[dict[str, Any]] = []
@@ -20,7 +20,8 @@ class FakeDecider:
     async def decide(
         self, questions: list[Question], *, text: str = "", images: Sequence[Frame] = (), state: dict | None = None
     ) -> list[Answer]:
-        self.calls.append({"questions": [q.name for q in questions], "text": text, "images": len(images)})
+        self.calls.append({"questions": [q.name for q in questions], "text": text, "images": len(images),
+                           "state": state})
         if self.delay_s:
             await asyncio.sleep(self.delay_s)
         out = []
@@ -29,8 +30,13 @@ class FakeDecider:
             a = Answer(q.name, q.kind, backend=self.name)
             if q.kind == "predicate":
                 a.probability = 0.5 if v is None else float(v)
+            elif q.kind == "choice" and isinstance(v, dict):
+                a.probabilities = {str(option): float(p) for option, p in v.items()}
+                a.choice = max(a.probabilities, key=a.probabilities.get)
             elif q.kind == "choice":
                 a.choice = v if v is not None else (q.options or [None])[0]
+                if v is not None:  # a scripted pick is a sure one; the default is a guess and says nothing
+                    a.probabilities = {option: float(option == v) for option in q.options or [v]}
             else:
                 a.score = 0.0 if v is None else float(v)
             out.append(a)

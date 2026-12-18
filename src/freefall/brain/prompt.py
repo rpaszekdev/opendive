@@ -37,8 +37,7 @@ done "summary"            (the whole task is complete)
 
 How to work:
 - Start with the single most useful command immediately; speed matters.
-- Emit only the next few commands you are confident about (at most 6), then stop. You will get a fresh screenshot showing the result.
-- End the turn after anything that changes the screen a lot (opening an app, loading a page, a dialog).
+{pacing}
 {shortcuts}
 - Click the center of targets. Never guess coordinates outside the screenshot.
 - Never send, delete, buy, post or submit anything the user did not clearly ask for.
@@ -47,8 +46,17 @@ How to work:
 """
 
 
-_MAC_PROMPT = _TEMPLATE.format(os_name="macOS", modifier="cmd", shortcuts=_MAC_SHORTCUTS)
-_WINDOWS_PROMPT = _TEMPLATE.format(os_name="Windows", modifier="ctrl", shortcuts=_WINDOWS_SHORTCUTS)
+# With coordinates a reply can only reach what the screenshot shows.
+PIXEL_PACING = """- Emit only the next few commands you are confident about (at most 6), then stop. You will get a fresh screenshot showing the result.
+- End the turn after anything that changes the screen a lot (opening an app, loading a page, a dialog)."""
+# With names a reply can run on through dialogs and pages that are not on
+# screen yet: each name is looked up when its line runs.
+NAMED_PACING = """- Write every step you know in one reply (at most 12 lines), also on screens that are not open yet. Each line runs as soon as the one before it is done; a "Name" is looked up at that moment and waits briefly for its control, so it also reaches a dialog, a sheet or the next page.
+- No expect between steps: the next named line already waits for its control. The reply stops at the first name that does not appear; you then get the screen as it is.
+- Finish in the same reply: after the last action write expect "text" only if you are sure the app will show that text once it worked, then done "summary"."""
+
+_MAC_PROMPT = _TEMPLATE.format(os_name="macOS", modifier="cmd", shortcuts=_MAC_SHORTCUTS, pacing=PIXEL_PACING)
+_WINDOWS_PROMPT = _TEMPLATE.format(os_name="Windows", modifier="ctrl", shortcuts=_WINDOWS_SHORTCUTS, pacing=PIXEL_PACING)
 
 
 def _platform_prompt() -> str:
@@ -67,12 +75,27 @@ point "Click the \\"Apply\\" button"   (one short mouse step: click, double clic
 
 
 ELEMENT_PROMPT = """
-Element commands (this turn lists the app's accessibility elements as #N):
-press #N                  (press a button, link, checkbox, tab or menu item; on a text field it focuses it)
-type #N "text"            (focus field #N and type into it)
-focus #N                  (focus element #N)
-- Prefer these over coordinates whenever the element you need is in the list: they are faster and do not miss.
+Element commands (this turn lists the app's accessibility elements):
+press "Name"              (press a button, link, checkbox, tab or menu item; on a text field it focuses it)
+type "Name" "text"        (focus the field with that name and type into it)
+focus "Name"
+expect "text"             (wait until that text is on screen; expect no "text" waits until it is gone)
+press #N | type #N "text" | focus #N   (only for an element with no name, or a name the list shows twice)
+- Write names, not #N. A "Name" is looked up when its line runs, so it also reaches controls on the next screen; #N only means something on this turn's list. Copy names exactly as the list shows them, or as the app will show them.
+- Type into a field by its name (type "Subject" "Friday"); never press tab to reach a field.
+- An expect needs text the list does not show yet, or it proves nothing.
+- inspect is for pixels the list cannot give (a picture, a chart, a canvas). Never use it to check your own steps: the next turn lists the new screen anyway.
+- Quotes always mean a name: press "Delete" is the button, press delete is the key.
 - Use coordinates only for things the list does not have. If an element command fails with stale_target, the app changed: use the next turn's list.
+
+Example. Task: add a 9:00 alarm. The list shows button "World Clock", button "Alarm", button "Timer".
+press "Alarm"
+press "Add Alarm"
+type "Hour" "9"
+type "Minute" "00"
+press "Save"
+expect no "Save"
+done "Added a 9:00 alarm"
 """
 
 
@@ -119,7 +142,9 @@ def system_prompt(space: str = "pixels", *, pointer: bool = False, elements: boo
             prompt = prompt.replace("radius R around X Y", "radius R (on the grid) around X Y")
     if guide:
         return prompt + (GUIDE_ELEMENT_PROMPT if elements else "")
-    return prompt + (ELEMENT_PROMPT if elements else "") + (POINT_PROMPT if pointer else "")
+    if elements:
+        prompt = prompt.replace(PIXEL_PACING, NAMED_PACING) + ELEMENT_PROMPT
+    return prompt + (POINT_PROMPT if pointer else "")
 
 
 def build_context(
@@ -142,6 +167,7 @@ def build_context(
     elements_truncated: bool = False,
     guide: bool = False,
     background: bool = False,
+    screenshot: bool = True,
 ) -> str:
     d = frame.display
     grid = space == "norm1000"
@@ -152,13 +178,18 @@ def build_context(
         lines.append("Tasks:\n" + tasks_summary)
     if notes:
         lines.append("Notes: " + " | ".join(notes[-5:]))
-    screen = f"Screenshot: {frame.width}x{frame.height} px"
+    screen = f"{'Screenshot' if screenshot else 'Screen'}: {frame.width}x{frame.height} px"
     if d is not None:
         unit = "px" if sys.platform == "win32" else "pt"
         screen += f" of display {d.display_id} ({d.width_pt:.0f}x{d.height_pt:.0f} {unit})"
     screen += f", captured at t={frame.t:.2f}s"
     if grid:
         screen += "; write every X Y on the 0-1000 grid"
+    if not screenshot:
+        # Text-first turn: the element list below is the screen.
+        full = "0 0 1000 1000" if grid else f"0 0 {frame.width} {frame.height}"
+        screen += (f". No screenshot is attached: the element list is the screen. Only if it lacks what the task "
+                   f"needs, write inspect {full} and you get a screenshot next turn")
     lines.append(screen)
     if cursor_px is not None:
         cx, cy = cursor_px

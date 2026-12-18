@@ -129,6 +129,8 @@ def test_prompt_lists_elements_in_the_models_space():
     assert lines[3].endswith("(disabled) @19,68")
     assert t.lines("norm1000")[1] == '#2 button "Search" @820,188'
     assert "press #N" in system_prompt(elements=True) and "press #N" not in system_prompt()
+    # Names reach the next screen; #N does not, so the prompt asks for names first.
+    assert "Write names, not #N" in system_prompt(elements=True)
     f = Frame(jpeg=b"", width=W, height=H, t=0.0)
     ctx = build_context(task="x", frame=f, turn=1, max_turns=2, held="none", confirmed=[], feedback=[],
                         elements=lines, elements_truncated=True)

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import math
 import struct
 import uuid
@@ -14,15 +15,22 @@ from PIL import Image
 from .. import instant
 from ..audio.stt import make_stt
 from ..brain import BrainConfig
+from ..brain.loop import NO_FRAMES
 from ..commands import PIXELS
 from ..capture.ring import FrameRing
 from ..clock import SessionClock
 from ..decide import Question, get_decider
 from ..providers import get_provider
+from ..redact import redact
 from ..tasks import TaskStore
 from ..elements import ElementStore
 from ..types import Frame
 from .dispatch import DryRunOnly, SessionBrain, WireGate, WireSink, scripted
+
+log = logging.getLogger(__name__)
+
+# Shown on the client's pill (40 characters at most) when a task never got a screen frame.
+NO_SCREEN = "Allow Screen Recording for OpenDive"
 
 HEADER = struct.Struct(">BdI")
 MODES = {"dry-run", "background", "drive", "guide"}
@@ -59,6 +67,7 @@ class Session:
         self.clock = SessionClock()
         self.ring = FrameRing(cfg.ring_size)
         self.tasks = TaskStore()
+        self.skills = None  # the hub's skill store (brain/skills.py), when it has one
         self.mode = "dry-run"
         self.modes = {"dry-run"}
         self.consent = False
@@ -260,13 +269,24 @@ class Session:
     def guard_tripped(self):
         return self.frame_guard is not None and bool(self.frame_guard.tripped)
 
+    def failed(self, what, why):
+        """Keep why something failed, on this machine only (the brain's log, benches): the client is told that it did, not why."""
+        if isinstance(why, BaseException):
+            why = f"{type(why).__name__}: {why}"
+        self.last_error = redact(f"{what}: {why}")[:300]
+        log.warning("%s", self.last_error)
+
     async def listen(self, pcm):
         try:
-            text = await make_stt(self.cfg.stt, self.cfg).transcribe(pcm, 24000)
-            if text.strip() and not self.guard_tripped():
+            text = (await make_stt(self.cfg.stt, self.cfg).transcribe(pcm, 24000)).strip()
+            if not text:
+                # Silence, or a tap on the talk key. Say so: the client shows "Thinking" until it hears back.
+                await self.emit("error", code="audio", message="Did not catch that")
+            elif not self.guard_tripped():
+                await self.interrupt()
                 await self.start(text)
         except Exception as exc:
-            self.last_error = f"{type(exc).__name__}: {exc}"[:300]  # local only, for logs and benches
+            self.failed("spoken request", exc)
             await self.emit(
                 "error", code="audio", message="Cannot transcribe or start task"
             )
@@ -308,6 +328,7 @@ class Session:
                 self.audio.clear()
             case "input.text.append":
                 self.request_pointer = _point(d.get("pointer"))
+                await self.interrupt()
                 await self.start(d["text"])
             case "client.state":
                 held = d.get("held", [])
@@ -418,6 +439,8 @@ class Session:
             printer=lambda _: None,
             pointer=None if guide else self.pointer(),  # the pointer lane clicks: never in Guide
             elements=self.elements if self.target_app and not self.local else None,
+            skills=self.skills if planning else None,  # a task, not lines the owner sent
+            skill_app=self.target_app or "",
             telemetry=self.telemetry,
             config=BrainConfig(
                 dry_run=self.mode == "dry-run",
@@ -429,6 +452,10 @@ class Session:
                 coordinate_space=cfg.coordinate_space,
                 guide=guide,
                 background=self.mode == "background",
+                bind_timeout_s=cfg.bind_timeout_s,
+                settle_s=cfg.settle_s,
+                text_first=cfg.text_first,
+                trust_expect=cfg.trust_expect,
             ),
         )
         state_hint = {k: v for k, v in self.state.items() if k != "drive_consent"}
@@ -439,6 +466,11 @@ class Session:
                 f"- User asked: {q!r}; you answered: {a}" for q, a in self.guide_history[-GUIDE_HISTORY:]
             ))
         return b
+
+    async def interrupt(self):
+        """A new request while a task runs takes its place: the user has moved on."""
+        if self.job and not self.job.done():
+            await self.stop(notify=False)
 
     def idle(self):
         if self.stopping or self.job and not self.job.done():
@@ -496,18 +528,20 @@ class Session:
             # "asked": the model put a question to the user (spoken as a say
             # line); the user answers with a new request. Not a failure.
             if result.status not in ("done", "asked"):
+                self.failed(f"task ended {result.status}", result.error or result.summary or "no reason given")
                 self.stopped.add(t.id)
                 await self.emit(
                     "error",
                     code=result.status,
-                    message="Task ended without verification",
+                    message=NO_SCREEN if result.error == NO_FRAMES else "Task ended without verification",
                 )
         except TimeoutError:
             message = "Task exceeded its time limit"
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
             await self.emit("error", code="timeout", message=message)
-        except Exception:
+        except Exception as exc:
+            self.failed("task", exc)
             self.stopped.add(t.id)
             await self.emit("error", code="task", message="Task failed")
         self.tasks.done(t.id)
@@ -572,7 +606,8 @@ class Session:
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
             await self.emit("error", code="timeout", message=message)
-        except Exception:
+        except Exception as exc:
+            self.failed("task", exc)
             self.stopped.add(t.id)
             await self.emit("error", code="task", message="Task failed")
         self.tasks.done(t.id)

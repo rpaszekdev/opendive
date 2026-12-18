@@ -23,6 +23,8 @@ __all__ = [
     "Frame",
     "addressed_to_agent",
     "target",
+    "target_present",
+    "target_pick",
     "step_done",
     "risk",
     "needs_replan",
@@ -93,14 +95,39 @@ def target(options: list[str]) -> Question:
     )
 
 
-def step_done() -> Question:
+def target_present() -> Question:
+    """Asked together with `target_pick`: a choice has no "none of these"
+    option, so whether the element is there at all is its own question."""
+    return Question(
+        name="target_present",
+        kind="predicate",
+        instructions=(
+            "The text gives a task, the step to run now and the candidate elements on "
+            "screen. Is the element this step means one of the candidates?"
+        ),
+    )
+
+
+def target_pick(options: list[str]) -> Question:
+    return Question(
+        name="target_pick",
+        kind="choice",
+        instructions="Which candidate element does the step to run now mean?",
+        options=options,
+    )
+
+
+def step_done(screenshot: bool = True) -> Question:
+    """screenshot=False: the evidence is the app state in the text (element
+    names and values), with no image attached."""
+    evidence = (
+        "Looking at the latest screenshot" if screenshot
+        else "Judging by the app state in the text (element names and values read from the app)"
+    )
     return Question(
         name="step_done",
         kind="predicate",
-        instructions=(
-            "Looking at the latest screenshot, has the expected effect described in the "
-            "text happened?"
-        ),
+        instructions=f"{evidence}, has the expected effect described in the text happened?",
     )
 
 

@@ -575,3 +575,135 @@ def test_port_probes_do_not_log_handshake_tracebacks(monkeypatch):
             asyncio.run(run())
     finally:
         log.removeHandler(handler)
+
+
+async def speak(ws):
+    """One spoken request: a little audio, then the talk key let go."""
+    await ws.send(HEADER.pack(2, 0, 1) + bytes(160))
+    await send(ws, "input.audio.end")
+
+
+def test_a_spoken_request_with_no_words_says_so(monkeypatch):
+    """Silence, or a tap on the talk key: the client is told, instead of waiting on "Thinking" for a task that never starts."""
+
+    class Silent:
+        async def transcribe(self, pcm, rate):
+            return "  "
+
+    monkeypatch.setattr("freefall.server.session.make_stt", lambda *_: Silent())
+
+    async def run():
+        async with client() as (ws, s):
+            await speak(ws)
+            await until(ws, "error", code="audio", message="Did not catch that")
+            assert s.current is None and not s.tasks.list()
+
+    asyncio.run(run())
+
+
+def test_a_failed_transcription_is_logged_without_the_key(monkeypatch, caplog):
+    """The client hears only that it failed; why is kept on this machine, with the key scrubbed."""
+    monkeypatch.setenv("MISTRAL_API_KEY", "mk-secret-value-1234567890")
+
+    class Broken:
+        async def transcribe(self, pcm, rate):
+            raise RuntimeError("STT HTTP 401: no such key mk-secret-value-1234567890")
+
+    monkeypatch.setattr("freefall.server.session.make_stt", lambda *_: Broken())
+
+    async def run():
+        async with client() as (ws, s):
+            await speak(ws)
+            await until(ws, "error", code="audio", message="Cannot transcribe or start task")
+            return s.last_error
+
+    with caplog.at_level("WARNING", logger="freefall.server.session"):
+        last = asyncio.run(run())
+    assert "STT HTTP 401" in caplog.text and "STT HTTP 401" in last
+    assert "mk-secret-value" not in caplog.text and "mk-secret-value" not in last
+
+
+def test_a_failed_task_logs_why(monkeypatch, caplog):
+    """A planner that cannot answer (a wrong model name, a refused key) leaves its reason in the brain's log."""
+
+    class Broken(FakeProvider):
+        async def stream(self, *a, **kw):
+            raise RuntimeError("HTTP 404: no such model mistral-tiny-9")
+            yield ""
+
+    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: Broken())
+
+    async def run():
+        async with client() as (ws, s):
+            await speak(ws)
+            await until(ws, "error")
+            return s.last_error
+
+    with caplog.at_level("WARNING", logger="freefall.server.session"):
+        last = asyncio.run(run())
+    assert "no such model mistral-tiny-9" in caplog.text and "no such model" in (last or "")
+
+
+def test_a_task_without_a_screen_names_the_missing_permission():
+    """No frame ever arrived: the client is told what to allow, not only that the task ended."""
+    from freefall.brain.loop import NO_FRAMES, RunResult
+
+    class Brain:
+        cfg = type("Cfg", (), {"guide": False})()
+        confirmed = []
+
+        async def run(self, title):
+            return RunResult("error", error=NO_FRAMES)
+
+    async def run():
+        s = Session(Config(provider="fake", decider="fake"))
+        sent = []
+
+        async def emit(kind, **data):
+            sent.append((kind, data))
+
+        s.emit = emit
+        await s.plan(Brain(), s.tasks.add("write hello", activate=True))
+        return sent
+
+    assert ("error", dict(code="error", message="Allow Screen Recording for OpenDive")) in asyncio.run(run())
+
+
+def test_a_new_request_replaces_the_running_one(monkeypatch):
+    """The user has moved on: what they ask now is done, and the task that was running stops."""
+    hold = asyncio.Event()
+
+    class Planner(FakeProvider):
+        async def stream(self, *a, **kw):
+            await hold.wait()
+            yield 'done "ok"'
+
+    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: Planner())
+
+    async def run():
+        async with client() as (ws, s):
+            await send(ws, "input.text.append", text="find the invoice")
+            await until(ws, "computer.label.updated", label="Thinking")
+            first = s.current
+            await send(ws, "input.text.append", text="find the receipt")
+            async with asyncio.timeout(3):
+                while s.current in (None, first):
+                    event = json.loads(await ws.recv())
+                    assert event["data"].get("code") != "bad_event", event
+            assert first in s.stopped and s.tasks.active().title == "find the receipt"
+            hold.set()
+
+    asyncio.run(run())
+
+
+def test_a_refused_event_logs_why():
+    """The client is told only that an event was refused; the brain's log keeps the reason."""
+
+    async def run():
+        async with client() as (ws, s):
+            await ws.send(frame(17))
+            await ws.send(frame(17))  # a number the brain has already seen
+            await until(ws, "error", code="bad_event")
+            assert "sequence" in (s.last_error or ""), s.last_error
+
+    asyncio.run(run())

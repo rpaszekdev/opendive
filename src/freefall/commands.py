@@ -13,6 +13,13 @@ One command per line; a line is executed as soon as its newline arrives.
                                        folder; the client resolves the name)
     press #N | click #N  type #N "text"  focus #N   (act on element N of the
                                                      accessibility table)
+    press "Name" | type "Name" "text" | focus "Name" (act on the element with
+                                                     that visible name; it is
+                                                     looked up when the line
+                                                     runs, so it may appear
+                                                     later than the turn began)
+    expect "text" | expect no "text"                (wait until an element shows
+                                                     that text, or none does)
     point X Y ["label"] | point #N ["label"]        (Guide: show, never act)
     circle X Y R    arrow X1 Y1 X2 Y2    highlight X Y W H    clear
                                                     (ink on the overlay; an
@@ -36,7 +43,7 @@ from .act.keys import MODIFIERS, normalize_key, parse_combo
 INK_VERBS = {"circle", "arrow", "highlight", "clear"}
 VERBS = {
     "move", "click", "double", "drag", "scroll", "type", "press", "hold", "release",
-    "wait", "inspect", "say", "done", "task", "note", "point", "focus", "open", "ink",
+    "wait", "inspect", "say", "done", "task", "note", "point", "focus", "open", "ink", "expect",
 } | INK_VERBS
 VERB_ALIASES = {
     "doubleclick": "double", "double_click": "double", "dblclick": "double",
@@ -48,7 +55,12 @@ VERB_ALIASES = {
 # Element commands (internal verbs; the wire line is `press #N`, `type #N "..."`,
 # `focus #N`). They act on an accessibility element by its id in the table.
 ELEMENT_VERBS = {"el_press", "el_type", "el_focus"}
-MUTATING = {"click", "double", "drag", "type", "press", "hold", "scroll", "open"} | ELEMENT_VERBS
+# Lines that name their target (`press "Send"`). The brain binds the name to
+# an element of the newest table when the line runs and sends the client the
+# element command; an unbound name never reaches the gate or the client.
+NAMED_VERBS = {"name_press", "name_type", "name_focus"}
+BOUND_VERB = {"name_press": "el_press", "name_type": "el_type", "name_focus": "el_focus"}
+MUTATING = {"click", "double", "drag", "type", "press", "hold", "scroll", "open"} | ELEMENT_VERBS | NAMED_VERBS
 POINTER = {"move", "click", "double", "drag", "scroll", "inspect"}
 # Guide mode shows, it never acts: `point X Y` (point_at), `point #N`
 # (el_point) and ink only draw on the client's overlay.
@@ -68,6 +80,8 @@ MAX_POINT_CHARS = 200
 MAX_OPEN_CHARS = 200
 MAX_LABEL_CHARS = 120
 MAX_ELEMENT_ID = 100_000
+MAX_NAME_CHARS = 200  # the longest element text a table carries (elements.MAX_TEXT)
+NO_TABLES = "names need a client that sends element tables; use coordinates"
 _ELEMENT = re.compile(r"#(\d{1,6})\b(.*)$", re.S)
 
 
@@ -215,6 +229,87 @@ def _label(tail: str) -> str | None:
     return text
 
 
+def _quoted_strings(text: str) -> list[str] | None:
+    """The text as a run of quoted strings (`"To" "bob"`), unescaped; None
+    when it is anything else."""
+    out, i, s = [], 0, text.strip()
+    while i < len(s):
+        q = s[i]
+        if q not in "\"'":
+            return None
+        j = i + 1
+        while j < len(s) and s[j] != q:
+            j += 2 if s[j] == "\\" else 1
+        if j >= len(s):
+            return None
+        out.append(_unquote(s[i : j + 1]))
+        i = j + 1
+        if i < len(s) and not s[i].isspace():
+            return None
+        while i < len(s) and s[i].isspace():
+            i += 1
+    return out
+
+
+def _named_line(verb: str, rest: str, raw: str, index: int, named: bool) -> Parsed:
+    """`press "Name"`, `type "Name" "text"`, `focus "Name"`, `expect [no] "text"`."""
+
+    def bad(reason: str) -> Rejected:
+        return Rejected(raw=raw, reason=reason, index=index)
+
+    if not named:
+        return bad(NO_TABLES)
+    present = True
+    if verb == "expect":
+        gone = re.match(r"no\b\s*(.*)$", rest, re.S | re.I)
+        if gone:
+            present, rest = False, gone.group(1)
+    parts = _quoted_strings(rest)
+    if verb == "type":
+        if parts is None or len(parts) != 2:
+            return bad('type takes a quoted name and a quoted text: type "Name" "text"')
+    elif parts is None or len(parts) != 1:
+        if verb == "expect":
+            return bad('expect needs a quoted text: expect "text" or expect no "text"')
+        return bad(f'{verb} takes only a name: {verb} "Name"')
+    name = " ".join(parts[0].split())
+    if not name:
+        return bad(f"{verb} needs a name" if verb != "expect" else "expect needs a quoted text")
+    if len(name) > MAX_NAME_CHARS or not name.isprintable():
+        return bad(f"name longer than {MAX_NAME_CHARS} chars or not printable")
+    if verb == "expect":
+        line = f"expect {'' if present else 'no '}{quote(name)}"
+        return Command("expect", {"name": name, "present": present}, line, index, source=raw if raw != line else None)
+    if verb == "type":
+        text = parts[1]
+        if not text:
+            return bad("type needs text")
+        if len(text) > MAX_TYPE_CHARS:
+            return bad(f"type text longer than {MAX_TYPE_CHARS} chars")
+        line = f"type {quote(name)} {quote(text)}"
+        return Command("name_type", {"name": name, "text": text}, line, index, source=raw if raw != line else None)
+    word = "focus" if verb == "focus" else "press"
+    line = f"{word} {quote(name)}"
+    return Command(f"name_{word}", {"name": name}, line, index, source=raw if raw != line else None)
+
+
+def _named_shape(verb: str, rest: str, named: bool) -> bool:
+    """Is this line written with a quoted name instead of #N, X Y or a key?"""
+    if verb == "expect":
+        return True
+    if rest[:1] not in ("\"", "'"):
+        return False
+    if verb in {"press", "click", "focus"}:
+        return True
+    if verb != "type" or not named:
+        return False
+    parts = _quoted_strings(rest)
+    # One quoted string is text for the focused field. Two are a name and its
+    # text. A closed string followed by bare words (`type "To" bob`) is
+    # neither: refused, instead of typing the quotes.
+    return len(parts) == 2 if parts is not None else rest[-1] != rest[0]
+
+
 def _element_line(verb: str, verb_raw: str, verb_word: str, rest: str, raw: str, index: int, elements) -> Parsed | None:
     """`press #N`, `click #N`, `type #N "text"`, `focus #N`, `point #N "label"`."""
 
@@ -309,13 +404,17 @@ def _ink_line(verb: str, verb_word: str, rest: str, raw: str, index: int, in_bou
 
 
 def parse_line(line: str, *, width: int | None = None, height: int | None = None, index: int = 0,
-               elements=None) -> Parsed | None:
+               elements=None, named: bool | None = None) -> Parsed | None:
     """Parse one line. Returns None for blank lines and prose.
 
     `elements`: the element table the model was shown this turn (anything
     with `.get(n) -> dict`, optionally `.table` for its id). Without it,
     element lines are rejected so the model falls back to coordinates.
+    `named`: lines that name their target are accepted (the caller can bind
+    names to tables); by default, whenever there is a table.
     """
+    if named is None:
+        named = elements is not None
     s = _clean(line)
     if not s or s.startswith("#") or s.startswith("//"):
         return None
@@ -345,6 +444,13 @@ def parse_line(line: str, *, width: int | None = None, height: int | None = None
         if not sub or sub.group(1).lower() not in INK_VERBS:
             return None if m.group(1)[0].isupper() else bad("ink needs circle, arrow, highlight or clear")
         verb, rest = sub.group(1).lower(), sub.group(2).strip()
+
+    if verb == "expect" and rest[:1] not in ("\"", "'") and m.group(1)[0].isupper():
+        return None  # "Expect the page to load" is prose
+    if verb in {"press", "click", "focus", "type", "expect"} and _named_shape(verb, rest, named):
+        if verb_raw in {"rightclick", "right_click"}:
+            return bad("a named press takes no options; use coordinates for a right click")
+        return _named_line(verb, rest, raw, index, named)
 
     if verb == "focus" or (verb in {"press", "click", "type", "point"} and rest.startswith("#")):
         return _element_line(verb, verb_raw, m.group(1), rest, raw, index, elements)
@@ -576,6 +682,7 @@ class LineParser:
     prose: list[str] = field(default_factory=list)
     space: str = PIXELS
     elements: Any = None  # the element table shown to the model this turn
+    named: bool | None = None  # accept lines that name their target (default: when there is a table)
 
     def __post_init__(self) -> None:
         if self.space not in COORDINATE_SPACES:
@@ -608,11 +715,13 @@ class LineParser:
             line = rest
         if self.space == NORM1000:
             # Validate on the grid (0..1000 inclusive), then convert.
-            p = parse_line(line, width=GRID + 1, height=GRID + 1, index=self.count, elements=self.elements)
+            p = parse_line(line, width=GRID + 1, height=GRID + 1, index=self.count, elements=self.elements,
+                           named=self.named)
             if isinstance(p, Command):
                 p = grid_to_frame(p, self.width, self.height)
         else:
-            p = parse_line(line, width=self.width, height=self.height, index=self.count, elements=self.elements)
+            p = parse_line(line, width=self.width, height=self.height, index=self.count, elements=self.elements,
+                           named=self.named)
         if p is None:
             if stripped:
                 self.prose.append(stripped)
@@ -622,8 +731,8 @@ class LineParser:
 
 
 def parse_all(text: str, *, width: int | None = None, height: int | None = None, space: str = PIXELS,
-              elements=None) -> list[Parsed]:
-    p = LineParser(width=width, height=height, space=space, elements=elements)
+              elements=None, named: bool | None = None) -> list[Parsed]:
+    p = LineParser(width=width, height=height, space=space, elements=elements, named=named)
     return p.feed(text) + p.flush()
 
 

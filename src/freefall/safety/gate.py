@@ -31,7 +31,7 @@ from typing import Awaitable, Callable
 from ..commands import Command, describe_command, element_text
 from ..decide import base as q
 from ..decide.base import Answer, Decider
-from ..decide.local import LocalDecider
+from ..decide.local import RISKY, LocalDecider
 from ..types import Frame
 
 DENY_TEXT = re.compile(
@@ -92,6 +92,29 @@ CHECK_VERBS = {"click", "double", "drag", "type", "press", "el_press", "el_type"
 # question), `type #N "..."` like type (deny rules too). `focus #N` only moves
 # keyboard focus inside the target app, like a move: no risk check.
 TEXT_VERBS = {"type", "el_type"}
+# Controls that cannot send, delete, pay or take a password: pressing one
+# switches a tab, selects a row, opens a popup, toggles a box or focuses a
+# field. Judged by role, not by name, so it holds in every UI language.
+# Buttons, links, menu items and anything unknown still go to the decider.
+# ponytail: macOS roles only; on Windows nothing matches and the decider judges, as before.
+CLEAR_PRESS_ROLES = frozenset({
+    "AXTab", "AXRadioButton", "AXCheckBox", "AXPopUpButton", "AXMenuButton", "AXDisclosureTriangle",
+    "AXRow", "AXCell", "AXTextField", "AXTextArea", "AXSearchField", "AXComboBox",
+})
+# Plain text fields. Password fields never reach the element table (the
+# client skips them), and are excluded here as well.
+CLEAR_TYPE_ROLES = frozenset({"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox"})
+
+
+def role_clears(cmd: Command) -> bool:
+    """True when the element's role alone shows the line is not irreversible."""
+    el = cmd.args.get("element") if cmd.verb in ("el_press", "el_type") else None
+    if not el:
+        return False
+    role = el.get("role")
+    if cmd.verb == "el_type":
+        return role in CLEAR_TYPE_ROLES and not RISKY.search(cmd.args["text"])
+    return role in CLEAR_PRESS_ROLES
 
 
 @dataclass
@@ -135,6 +158,10 @@ class SafetyGate:
         self.live = live
         self.confirmations = confirmations
         self.held: set[str] = set()
+        # Risk scores of text-only questions already answered, by the caller's
+        # key (brain/skills.py). None = nothing is remembered. Only the score
+        # is reused: rules, the threshold and the user's yes apply every time.
+        self.memo: dict[str, float] | None = None
 
     def rule_check(self, cmd: Command) -> Verdict | None:
         if cmd.verb in TEXT_VERBS:
@@ -168,7 +195,11 @@ class SafetyGate:
             return not (keys <= SAFE_KEYS or keys in SAFE_COMBOS)
         return True
 
-    async def risk(self, cmd: Command, frame: Frame | None, context: str) -> tuple[float | None, float, str]:
+    async def risk(self, cmd: Command, frame: Frame | None, context: str,
+                   state: dict | None = None, memo_key: str | None = None) -> tuple[float | None, float, str]:
+        remember = memo_key is not None and self.memo is not None and frame is None
+        if remember and memo_key in self.memo:
+            return self.memo[memo_key], 0.0, "memo"
         question = q.risk(self.levels)
         # The element's role and name come from the target app: their own
         # line, marked untrusted, like the app state in step_done questions.
@@ -180,12 +211,14 @@ class SafetyGate:
         t0 = time.perf_counter()
         answers = None
         backend = ""
+        decided = False
         if self.decider is not None:
             try:
                 answers = await asyncio.wait_for(
-                    self.decider.decide([question], text=text, images=images), timeout=self.timeout_s
+                    self.decider.decide([question], text=text, images=images, state=state), timeout=self.timeout_s
                 )
                 backend = getattr(self.decider, "name", "decider")
+                decided = True
             except Exception as exc:
                 backend = f"local (decider failed: {type(exc).__name__})"
         if answers is None:
@@ -198,16 +231,24 @@ class SafetyGate:
             answers = await self.fallback.decide([question], text=action if what else text)
             backend = backend or "local"
         ms = (time.perf_counter() - t0) * 1000
-        return normalized_score(answers[0], self.levels), ms, backend
+        score = normalized_score(answers[0], self.levels)
+        if remember and decided and score is not None:  # never the offline guess
+            self.memo = {**self.memo, memo_key: score}
+        return score, ms, backend
 
-    async def assess(self, cmd: Command, frame: Frame | None = None, context: str = "") -> Verdict:
+    async def assess(self, cmd: Command, frame: Frame | None = None, context: str = "",
+                     state: dict | None = None, memo_key: str | None = None) -> Verdict:
         """Rules + risk score, no user interaction. Safe to run concurrently for
-        several streamed commands so risk latency overlaps model writing."""
+        several streamed commands so risk latency overlaps model writing.
+        `state`: structured evidence for the decider (what is next to the
+        target on screen); the offline keyword check never reads it."""
         v = self.rule_check(cmd)
         if v is not None and v.action == "deny":
             return v
+        if v is None and role_clears(cmd):
+            return Verdict("allow", "role", 0.0, 0.0, "role")
         if v is None and self.needs_risk_check(cmd):
-            score, ms, backend = await self.risk(cmd, frame, context)
+            score, ms, backend = await self.risk(cmd, frame, context, state, memo_key)
             if score is not None and score >= self.threshold:
                 v = Verdict("confirm", f"risk {score:.2f} >= {self.threshold}", score, ms, backend)
             else:
