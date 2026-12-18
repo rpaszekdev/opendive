@@ -3,6 +3,7 @@ task for the same app runs its lines again through the binder, the gate and
 `expect`. What may be recorded is narrow, and a replay that fails is dropped."""
 import json
 import stat
+import sys
 
 import pytest
 
@@ -44,6 +45,7 @@ def test_two_failures_in_a_row_forget_a_skill_and_a_success_resets_them():
     assert store.get("Mail", TASK) is None
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes and $HOME")
 def test_memory_is_the_default_and_disk_is_owner_only(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     assert open_store(Config(skills="off")) is None
@@ -280,7 +282,8 @@ def test_a_yes_from_the_user_keeps_the_program_out_of_the_store():
 
     store = SkillStore()  # a fixed rule asked (cmd+delete), so there is no risk score to give it away
     decider = FakeDecider({"risk": 0, "step_done": 0.9})
-    script = 'type "To" "bob@example.com"\npress "Send"\npress cmd+delete\nexpect "Message sent"\ndone "sent"\n'
+    delete = "shift+forwarddelete" if sys.platform == "win32" else "cmd+delete"  # each platform's always-confirm combo
+    script = f'type "To" "bob@example.com"\npress "Send"\npress {delete}\nexpect "Message sent"\ndone "sent"\n'
     result, *_ = send_run(store, script=script, decider=decider, gate=SafetyGate(decider, live=True, confirm=yes))
     assert result.status == "done" and store.get("Mail", TASK) is None
 
