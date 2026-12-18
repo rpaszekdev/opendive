@@ -20,8 +20,8 @@ from ..act.executor import ExecResult
 from ..act.mapping import Mapping
 from ..clock import ActionTiming, SessionClock
 from ..commands import (
-    GUIDE_VERBS, MAX_LABEL_CHARS, MUTATING, NORM1000, Command, LineParser, Rejected, coordinate_space, element_name,
-    parse_line, quote,
+    ELEMENT_VERBS, GUIDE_VERBS, MAX_LABEL_CHARS, MUTATING, NAMED_VERBS, NORM1000, Command, LineParser, Rejected,
+    coordinate_space, element_name, parse_line, quote,
 )
 from ..decide import base as dq
 from ..decide.base import Decider
@@ -31,7 +31,9 @@ from ..safety.killswitch import KillSwitch
 from ..tasks import TaskStore
 from ..telemetry import Telemetry
 from ..types import Frame
+from .program import REPLAN_NOTE, Program  # noqa: F401  (REPLAN_NOTE: server/dispatch.py)
 from .prompt import build_context, system_prompt
+from .skills import SkillStore
 
 DEICTIC = re.compile(r"\b(this|that|these|those|here|there|it)\b", re.I)
 
@@ -65,6 +67,19 @@ class BrainConfig:
     # here with feedback to use `open "App"`, and the rest of that turn is
     # skipped: its typing would land in the target app instead.
     background: bool = False
+    # Lines that name their target (`press "Send"`): how long a name may take
+    # to appear before its step fails, and how long after a press the next
+    # name waits for the client's table of the screen that followed.
+    bind_timeout_s: float = 2.0
+    settle_s: float = 0.4
+    # No screenshot in the request when the element table describes the
+    # screen (smaller, faster requests). The image comes back after a failed
+    # step, a reply without commands, or an `inspect` line.
+    text_first: bool = True
+    text_first_min_elements: int = 8
+    # A passing `expect` after the last action verifies `done` locally,
+    # without a decider call.
+    trust_expect: bool = True
 
 
 # Shortcuts the system handles, not the app in front (macOS names).
@@ -88,6 +103,10 @@ def same_app(opened: str, front: str) -> bool:
     a = opened.strip().lower().removesuffix(".app").strip()
     b = front.strip().lower().removesuffix(".app").strip()
     return bool(a and b) and (a in b or b in a or b == "finder")
+
+
+# The loop never saw the screen. The session tells the user which permission that points at.
+NO_FRAMES = "no frames captured (Screen Recording permission?)"
 
 
 @dataclass
@@ -133,7 +152,7 @@ class CommandSink(Protocol):
     def release_all(self) -> list[OSEvent]: ...
 
 
-class Brain:
+class Brain(Program):
     def __init__(
         self,
         *,
@@ -153,6 +172,8 @@ class Brain:
         user_idle: Callable[[], float] | None = None,
         pointer=None,
         elements=None,
+        skills: SkillStore | None = None,
+        skill_app: str = "",
     ):
         self.provider = provider
         # Pointer lane for `point "..."` lines; None = not available here.
@@ -188,6 +209,7 @@ class Brain:
         self._watchers: list[asyncio.Task] = []  # app-response clocks, outlive their turn
         self._hold: asyncio.Event | None = None  # set = the next turn's commands may run
         self._turn_mutated = False
+        self._user_took_over = False  # the user touched the mouse or keyboard since the last turn
         self.last_point = None  # PointResult of the last `point` line
         self._inspected = False  # guide: this turn asked to inspect, so another turn follows
         self._showed = False  # guide: this turn had a line that was not refused
@@ -197,6 +219,7 @@ class Brain:
         # Verbs this turn ran (refused and denied lines included): a turn of
         # only say (and note/task) lines is a question to the user.
         self._turn_verbs: set[str] = set()
+        self._program_init(elements, skills, skill_app)  # named lines, expect, skills (brain/program.py)
 
     # ------------------------------------------------------------------ utils
     def _log(self, type_: str, **fields) -> None:
@@ -204,7 +227,11 @@ class Brain:
             self.telemetry.event(type_, **fields)
 
     def interrupt(self, reason: str = "user input") -> None:
-        """Called from the input monitor (any thread) when the user takes over."""
+        """Called from the input monitor (any thread) when the user takes
+        over ("user mouse", "user key"), and by the brain itself when a line
+        fails or is refused."""
+        if reason.startswith("user"):
+            self._user_took_over = True
         self.interrupted.set()
         self._log("interrupt", reason=reason)
 
@@ -335,7 +362,8 @@ class Brain:
 
     async def _dispatch(self, cmd: Command, timing: ActionTiming, frame: Frame, assessment: asyncio.Task | None = None) -> None:
         if self.killswitch.stopped or self.interrupted.is_set():
-            self.confirmed.append(f"{cmd.as_written} (skipped: interrupted)")
+            why = "an earlier line failed" if self._replan_note else "interrupted"
+            self.confirmed.append(f"{cmd.as_written} (skipped: {why})")
             if assessment is not None:
                 assessment.cancel()
             return
@@ -352,6 +380,16 @@ class Brain:
                 assessment.cancel()  # each line the pointer returns is gated on its own
             await self._point(cmd, timing, frame)
             return
+        if cmd.verb == "expect":
+            await self._expect(cmd, timing, frame)
+            return
+        if cmd.verb in NAMED_VERBS:
+            bound = await self._bind(cmd, timing, frame)
+            if bound is None:
+                return
+            cmd, assessment = bound
+        elif cmd.verb in ELEMENT_VERBS:
+            self._id_line(cmd)
         if cmd.verb == "note":
             self.tasks.note(cmd.args["text"])
         elif cmd.verb == "task":
@@ -364,26 +402,39 @@ class Brain:
         elif cmd.verb == "done":
             self._done_summary = cmd.args["text"] or "done"
 
-        if assessment is None:
-            context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
-            assessment = asyncio.ensure_future(self.gate.assess(cmd, frame, context))
-        verdict: Verdict = await self.gate.finalize(cmd, await assessment)
-        timing.extra["verdict"] = verdict.action
-        if verdict.risk is not None:
-            timing.extra["risk"] = round(verdict.risk, 3)
-            timing.extra["risk_ms"] = round(verdict.decision_ms or 0, 1)
-            timing.extra["risk_backend"] = verdict.backend
+        verdict = await self._judge(cmd, frame, timing, assessment)
         if verdict.action == "deny":
-            timing.dispatched_t = self.clock.now()
-            self.confirmed.append(f"{cmd.as_written} (denied: {verdict.reason})")
-            self.print(f"  DENIED {cmd.raw}: {verdict.reason}")
-            self._finish_timing(timing)
+            self._denied(cmd, timing, verdict)
             return
+        shown = self.steps.elements.latest if self.steps is not None else None  # the screen this action starts from
         res = await self.executor.execute(cmd, frame)
+        found = None
+        if res.error == "stale_target" and cmd.verb in ELEMENT_VERBS and self.steps is not None:
+            # The element moved or its table is gone. One element of the same
+            # role and name in the newest table may be it, or another dialog's
+            # "OK": it is judged where it is now, and a yes the user gave for
+            # the first is not a yes for this one.
+            # ponytail: always judged again; reuse the verdict when the text next to it is unchanged if this costs time.
+            again = await self.steps.rebind(cmd)
+            if again is not None:
+                self._log("rebound", line=cmd.raw, to=again.raw)
+                verdict = await self._judge(again, frame, timing)
+                if verdict.action == "deny":
+                    self._denied(again, timing, verdict)
+                    return
+                cmd, found = again, again.args["el"]
+                shown = self.steps.elements.latest
+                res = await self.executor.execute(cmd, frame)
         timing.dispatched_t = res.posted_t if res.posted_t is not None else self.clock.now()
         if cmd.verb in MUTATING:
             self._last_dispatch_t = timing.dispatched_t
+            self._expect_ok = False
+        if res.error is None and self.steps is not None:
+            newest = self.ring.newest()
+            self.steps.acted(cmd, newest.seq if newest else 0, shown)
         status = "ok" if res.error is None else f"error: {res.error}"
+        if found is not None and res.error is None:
+            status += f", found again as #{found}"
         if self.cfg.dry_run and res.events:
             status = "ok, simulated"
         if verdict.action == "confirm":
@@ -395,6 +446,28 @@ class Brain:
         if res.error:
             timing.extra["error"] = res.error
             self.feedback.append(f"{cmd.as_written} failed: {res.error}")
+        self._finish_timing(timing)
+
+    async def _judge(self, cmd: Command, timing_frame: Frame, timing: ActionTiming,
+                     assessment: asyncio.Task | None = None) -> Verdict:
+        """The gate's verdict on a command, asking the user when it needs a
+        yes. `assessment`: a risk check already started for this very command."""
+        pending: Verdict = await (assessment or self._assess(cmd, timing_frame))
+        asked = pending.action == "confirm"  # read before the gate rewrites the verdict with the user's answer
+        verdict = await self.gate.finalize(cmd, pending)
+        timing.extra["verdict"] = verdict.action
+        if asked:
+            timing.extra["asked"] = True
+        if verdict.risk is not None:
+            timing.extra["risk"] = round(verdict.risk, 3)
+            timing.extra["risk_ms"] = round(verdict.decision_ms or 0, 1)
+            timing.extra["risk_backend"] = verdict.backend
+        return verdict
+
+    def _denied(self, cmd: Command, timing: ActionTiming, verdict: Verdict) -> None:
+        timing.dispatched_t = self.clock.now()
+        self.confirmed.append(f"{cmd.as_written} (denied: {verdict.reason})")
+        self.print(f"  DENIED {cmd.raw}: {verdict.reason}")
         self._finish_timing(timing)
 
     async def _point(self, cmd: Command, timing: ActionTiming, frame: Frame) -> None:
@@ -526,6 +599,9 @@ class Brain:
         # one is for another frame size.
         self.table = await self.elements.wait_for(frame.seq, frame.width, frame.height) if self.elements else None
         table = self.table
+        self._drop_spec()
+        self._queued = []
+        text_only = self._text_only(table)
         request_t = self.clock.now()
         obs_t = max(frame.t, frame.meta.get("verified_t", frame.t))
         # feedback clock: this request includes the frames that showed earlier effects
@@ -553,10 +629,12 @@ class Brain:
             elements_truncated=bool(table and table.truncated),
             guide=self.cfg.guide,
             background=self.cfg.background,
+            screenshot=not text_only,
         )
         self.feedback = []
-        images = list(frames) + self.extra_images
+        images = ([] if text_only else list(frames)) + self.extra_images
         self.extra_images = []
+        self._need_image = False
         prompt = system_prompt(self.space, pointer=self.pointer is not None and not self.cfg.guide, elements=bool(table),
                                guide=self.cfg.guide)
         messages = [Message("system", prompt), Message("user", context)]
@@ -567,7 +645,8 @@ class Brain:
         self._log("turn", turn=turn, frame_seq=frame.seq, frame_t=frame.t, request_t=request_t, context=context,
                   elements=len(table) if table else 0)
 
-        parser = LineParser(width=frame.width, height=frame.height, space=self.space, elements=table if table else None)
+        parser = LineParser(width=frame.width, height=frame.height, space=self.space, elements=table if table else None,
+                            named=self.steps is not None)
         queue: asyncio.Queue = asyncio.Queue()
         n_cmds = 0
         watchers: list[asyncio.Task] = []
@@ -580,10 +659,14 @@ class Brain:
                 cmd, timing, assessment = item
                 if self._hold is not None:
                     await self._hold.wait()  # an overlapped step_done may still end the task
+                self._queued = [c for c in self._queued if c is not cmd]
                 await self._dispatch(cmd, timing, frame, assessment)
-                if cmd.verb in MUTATING and timing.extra.get("verdict") != "deny":
+                # A line whose name was not on screen never reached the app:
+                # nothing to verify, and no reaction of the app to wait for.
+                acts = cmd.verb in MUTATING and timing.extra.get("ran", True)
+                if acts and timing.extra.get("verdict") != "deny":
                     self._turn_mutated = True
-                if not self.cfg.dry_run and cmd.verb in MUTATING:
+                if acts and not self.cfg.dry_run:
                     w = asyncio.create_task(self._watch_app_response(timing))
                     watchers.append(w)
                     self._watchers.append(w)
@@ -629,9 +712,16 @@ class Brain:
                     line_done_t=now,
                 )
                 self.print(f"cmd {turn}.{n_cmds}  {p.raw}")
-                context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
-                assessment = asyncio.create_task(self.gate.assess(p, frame, context))
-                assessments.append(assessment)
+                # The gate judges an element, never a bare name: a named line
+                # is judged now if its element is on screen, else when bound.
+                assessment = None
+                self._queued.append(p)
+                if p.verb in NAMED_VERBS:
+                    if self.steps is not None:
+                        self._prejudge(p, frame)
+                elif p.verb != "expect":
+                    assessment = self._assess(p, frame)
+                    assessments.append(assessment)
                 queue.put_nowait((p, t, assessment))
                 if p.verb == "done":
                     done_queued = True
@@ -655,11 +745,13 @@ class Brain:
                 handle(parser.flush(), self.clock.now(), line_start)
             queue.put_nowait(None)
             await disp_task
+            self._drop_spec()  # checks of lines that were skipped
         except (asyncio.CancelledError, Exception) as exc:
             if isinstance(exc, Exception):
                 self.print(f"provider error: {type(exc).__name__}: {str(exc)[:300]}")
                 self._log("provider_error", error=str(exc)[:500])
-            children = [disp_task, *assessments, *watchers]
+            children = [disp_task, *assessments, *watchers, *(j.task for j in self._spec.values())]
+            self._spec.clear()
             for child in children:
                 child.cancel()
             await asyncio.gather(*children, return_exceptions=True)
@@ -689,6 +781,7 @@ class Brain:
             output_tokens=getattr(pt, "output_tokens", None),
         )
         if n_cmds == 0:
+            self._need_image = True
             self.feedback.append("Your last reply had no valid command lines. Reply with commands only.")
             if parser.prose:
                 self.print(f"model prose (ignored): {parser.prose[-1][:160]!r}")
@@ -716,8 +809,7 @@ class Brain:
             checked_seq = f.seq
             if self._small_change(f, base):
                 continue  # a caret, a counter, the pointer: not a stale plan
-            plan = "; ".join(self.confirmed[-6:]) or self.task
-            answers = await self._decide([dq.needs_replan()], text=f"Task: {self.task}\nPlan so far: {plan}", images=[f])
+            answers = await self._decide([dq.needs_replan()], text=self._plan_text(), images=[f])
             if answers and (answers[0].probability or 0) >= 0.6:
                 self.print(f"needs_replan p={answers[0].probability:.2f}: stopping this turn")
                 self.feedback.append("The screen changed unexpectedly; re-plan from the new screenshot.")
@@ -773,6 +865,17 @@ class Brain:
             return None
         return f'"{self._opened}" is not in front (the frontmost app is "{front}")'
 
+    async def _done_answers(self, frame: Frame, expected: str) -> list | None:
+        """Ask step_done. With the app's own text for this frame the question
+        goes out as text, without the screenshot."""
+        state = await self._app_state(frame)
+        text_only = bool(state) and self.cfg.text_first
+        return await self._decide(
+            [dq.step_done(screenshot=not text_only)],
+            text=f"Task: {self.task}\nExpected effect: {expected}" + state,
+            images=[] if text_only else [frame],
+        )
+
     async def _early_done(self) -> float | None:
         """step_done about the whole task on the settled frame."""
         frame = self.ring.newest()
@@ -780,18 +883,19 @@ class Brain:
             return None
         if self._app_check():
             return 0.0
-        answers = await self._decide(
-            [dq.step_done()],
-            text=f"Task: {self.task}\nExpected effect: everything the task asks for is complete."
-            + await self._app_state(frame),
-            images=[frame],
-        )
+        answers = await self._done_answers(frame, "everything the task asks for is complete.")
         if not answers or answers[0].probability is None:
             return None
         self.print(f"early step_done p={answers[0].probability:.2f} ({answers[0].latency_ms:.0f} ms)")
         return answers[0].probability
 
     async def _verify_done(self, summary: str) -> float | None:
+        if self.cfg.trust_expect and self._expect_ok and not self._app_check():
+            # The reply's own `expect` held after its last action: the effect
+            # was read from the app, there is nothing left for the decider.
+            self.print("done verified by expect")
+            self._log("done_check", ok=True, by="expect")
+            return 1.0
         await self._settle()  # the done turn may have acted: judge the frame that shows it
         if why := self._app_check():
             self.print(f"done refused: {why}")
@@ -801,10 +905,7 @@ class Brain:
         frame = self.ring.newest()
         if frame is None:
             return None
-        answers = await self._decide(
-            [dq.step_done()], text=f"Task: {self.task}\nExpected effect: {summary}" + await self._app_state(frame),
-            images=[frame],
-        )
+        answers = await self._done_answers(frame, summary)
         if not answers or answers[0].probability is None:
             return None
         p = answers[0].probability
@@ -815,8 +916,10 @@ class Brain:
     async def run(self, task: str) -> RunResult:
         """Run a task. Held keys and buttons are released however it ends,
         including a cancel (user stop, session closed) or an unexpected error."""
+        planner = self.provider
+        self._skill_start(task)
         try:
-            return await self._run(task)
+            result = await self._run(task)
         except BaseException:
             for w in self._watchers:
                 w.cancel()
@@ -825,6 +928,14 @@ class Brain:
             if released:
                 self.print(f"released held input: {' '.join(e.describe() for e in released)}")
             raise
+        finally:
+            self.provider = planner
+        try:
+            self._skill_end(task, result)
+        except Exception as exc:  # the task is finished: keeping a note of how must not undo that
+            self._log("skill_error", error=f"{type(exc).__name__}: {exc}")
+            self.print(f"skills: this run was not kept ({type(exc).__name__}: {exc})")
+        return result
 
     async def _run(self, task: str) -> RunResult:
         self.task = task
@@ -833,7 +944,7 @@ class Brain:
             self.tasks.add(task, activate=True)
         first = await self.ring.wait_first(timeout=5.0)
         if first is None:
-            return RunResult("error", error="no frames captured (Screen Recording permission?)")
+            return RunResult("error", error=NO_FRAMES)
         if self.transcript:
             await self.ground_target(self.transcript[-1], first)
         else:
@@ -852,11 +963,14 @@ class Brain:
                 released = self.executor.release_all()
                 if released:
                     self.print(f"released held input: {' '.join(e.describe() for e in released)}")
-                self.print("interrupted: waiting for the user to be idle for 1.5 s")
-                while self.user_idle and self.user_idle() < 1.5 and not self.killswitch.stopped:
-                    await asyncio.sleep(0.1)
+                note, self._replan_note = self._replan_note, None
+                user, self._user_took_over = self._user_took_over, False
+                if note is None or user:  # a line that failed meanwhile does not put the brain ahead of the user's hands
+                    self.print("interrupted: waiting for the user to be idle for 1.5 s")
+                    while self.user_idle and self.user_idle() < 1.5 and not self.killswitch.stopped:
+                        await asyncio.sleep(0.1)
                 self.interrupted.clear()
-                self.feedback.append("The user interrupted; re-check the screen before acting.")
+                self.feedback.append(note or "The user interrupted; re-check the screen before acting.")
             turn += 1
             early = None
             if (
@@ -942,8 +1056,10 @@ class Brain:
                     break
                 result.status, result.summary = "done", summary
                 break
-            # Let the screen react before the next observation.
-            await self._settle()
+            # Let the screen react before the next observation. A failed step
+            # already waited for the screen: plan again at once.
+            if self._replan_note is None:
+                await self._settle()
         result.turns = turn
         # Clocks still waiting for a screen change are not worth waiting for.
         for w in self._watchers:

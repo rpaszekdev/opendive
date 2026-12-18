@@ -26,6 +26,8 @@ DEFAULT_KEY_ENVS: dict[str, list[str]] = {
     "anthropic": ["ANTHROPIC_API_KEY", "CLAUDE_API_KEY"],
     "gemini": ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
     "openrouter": ["OPENROUTER_API_KEY"],
+    "deepseek": ["DEEPSEEK_API_KEY"],
+    "mistral": ["MISTRAL_API_KEY"],
     "openai-compatible": ["OPENAI_COMPATIBLE_API_KEY"],
     "deepgram": ["DEEPGRAM_API_KEY"],
     "typesafe": ["TYPESAFE_API_KEY"],
@@ -39,6 +41,8 @@ DEFAULT_BASE_URLS: dict[str, str] = {
     "anthropic": "https://api.anthropic.com/v1",
     "gemini": "https://generativelanguage.googleapis.com/v1beta",
     "openrouter": "https://openrouter.ai/api/v1",
+    "deepseek": "https://api.deepseek.com",
+    "mistral": "https://api.mistral.ai/v1",
     "ollama": "http://localhost:11434/v1",
     "lmstudio": "http://localhost:1234/v1",
     "vllm": "http://localhost:8000/v1",
@@ -66,6 +70,7 @@ CWD_CONFIG_UNTRUSTED = frozenset({
     "base_urls", "keys", "key_envs", "decider", "risk_check", "risk_threshold", "risk_timeout_s",
     "confirmations",
     "pointer", "dexter_url", "dexter_allow_cleartext", "codex_bin",
+    "skills",  # "disk" writes task text and typed text to the user's folder
 })
 
 
@@ -127,6 +132,17 @@ class Config:
     frames_per_turn: int = 1
     app_response_timeout_s: float = 1.5
     coordinate_space: str = "auto"  # how the planner writes X Y: auto (per provider) | pixels | norm1000
+    # Lines that name their target (press "Send", expect "Sent"); they need a
+    # client that sends element tables (README: accessibility elements).
+    bind_timeout_s: float = 2.0  # how long a name may take to appear before its step fails
+    settle_s: float = 0.4  # after a press: wait this long for the table of the screen that followed
+    text_first: bool = True  # no screenshot in a request when the element table describes the screen
+    trust_expect: bool = True  # a passing expect after the last action verifies done without the decider
+    # Programs that worked are replayed for the same request in the same app,
+    # without the planner (brain/skills.py): off | memory (until the brain
+    # exits) | disk (~/.freefall/skills.json, owner-only; holds task text and
+    # the text a program types, never risk scores).
+    skills: str = "memory"
 
     # safety
     risk_threshold: float = 0.6  # normalized 0..1; at or above needs confirmation

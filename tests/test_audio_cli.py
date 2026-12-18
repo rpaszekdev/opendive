@@ -3,6 +3,8 @@ import asyncio
 import json
 import math
 
+import pytest
+
 from freefall.audio import EnergyVAD, FakeSTT, VoicePipeline, read_wav, write_wav
 from freefall.audio.sources import resample, wav_chunks
 from freefall.cli import build_parser, main
@@ -215,7 +217,7 @@ def _stt_capture(monkeypatch, spec, env=None):
     from freefall.audio import stt as stt_mod
     from freefall.config import Config
 
-    for name in ("OPENAI_API_KEY", "OPENAI_COMPATIBLE_API_KEY"):
+    for name in ("OPENAI_API_KEY", "OPENAI_COMPATIBLE_API_KEY", "MISTRAL_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     for name, value in (env or {}).items():
         monkeypatch.setenv(name, value)
@@ -224,6 +226,7 @@ def _stt_capture(monkeypatch, spec, env=None):
     def handler(req: httpx.Request) -> httpx.Response:
         seen["url"] = str(req.url)
         seen["auth"] = req.headers.get("authorization")
+        seen["body"] = req.content
         return httpx.Response(200, json={"text": "open notes"})
 
     mock_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
@@ -234,6 +237,19 @@ def _stt_capture(monkeypatch, spec, env=None):
     finally:
         asyncio.run(mock_client.aclose())
     return text, seen
+
+
+def test_mistral_stt_sends_only_the_fields_mistral_knows(monkeypatch):
+    text, seen = _stt_capture(monkeypatch, "mistral:voxtral-mini-transcribe-3", {"MISTRAL_API_KEY": "m"})
+    assert text == "open notes"
+    assert seen["url"] == "https://api.mistral.ai/v1/audio/transcriptions" and seen["auth"] == "Bearer m"
+    assert b"voxtral-mini-transcribe-3" in seen["body"] and b'name="file"' in seen["body"]
+    assert b"response_format" not in seen["body"]  # an OpenAI field: Mistral's endpoint does not list it
+
+
+def test_mistral_stt_needs_a_key(monkeypatch):
+    with pytest.raises(RuntimeError, match="no API key"):
+        _stt_capture(monkeypatch, "mistral:voxtral-mini-transcribe-3")
 
 
 def test_openai_compatible_stt_works_without_a_key(monkeypatch):
@@ -253,3 +269,25 @@ def test_hosted_openai_stt_still_needs_a_key(monkeypatch):
 
     with pytest.raises(RuntimeError, match="no API key for STT openai:gpt-4o-mini-transcribe"):
         _stt_capture(monkeypatch, "openai:gpt-4o-mini-transcribe")
+
+
+def test_stt_http_error_is_scrubbed(monkeypatch):
+    """A provider's error body can echo the key it was sent: the message kept from it does not."""
+    from unittest.mock import patch
+
+    import httpx
+
+    from freefall.audio import stt as stt_mod
+    from freefall.config import Config
+
+    key = "mk-secret-value-1234567890"
+    monkeypatch.setenv("MISTRAL_API_KEY", key)
+    mock_client = httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda req: httpx.Response(401, json={"message": f"Unauthorized: {key} is not a key", "request_id": "r1"})))
+    try:
+        with patch.object(stt_mod, "client", return_value=mock_client):
+            with pytest.raises(RuntimeError) as err:
+                asyncio.run(stt_mod.make_stt("mistral:voxtral-mini-latest", Config()).transcribe(tone(0.1), RATE))
+    finally:
+        asyncio.run(mock_client.aclose())
+    assert "STT HTTP 401" in str(err.value) and "Unauthorized" in str(err.value) and key not in str(err.value)

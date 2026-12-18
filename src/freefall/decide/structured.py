@@ -150,4 +150,7 @@ class StructuredDecider:
 def create(spec_rest, config):
     from ..providers import get_provider
 
-    return StructuredDecider(get_provider(spec_rest, config))
+    provider = get_provider(spec_rest, config)
+    if hasattr(provider, "json_mode"):  # this provider is the decider's own: every reply it gives is the JSON answers object
+        provider.json_mode = True
+    return StructuredDecider(provider)

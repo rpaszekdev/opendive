@@ -87,6 +87,37 @@ def test_safe_commands_skip_decider():
     assert d.calls == []
 
 
+def test_role_clears_typing_and_navigation_without_the_decider():
+    # Typing into a plain field and pressing a tab, row, popup or checkbox cannot
+    # send, delete, pay or enter a password, in any UI language: the gate allows
+    # them at once. Buttons, links and menu items still go to the decider,
+    # whatever their names say, and so does text that reads as risky.
+    from freefall.commands import Command
+
+    def el(verb, role, name, text=None):
+        args = {"el": 1, "element": {"role": role, "title": name}}
+        if text is not None:
+            args["text"] = text
+        return Command(verb, args, f"{verb} #1")
+
+    d = FakeDecider({"risk": 0})
+    gate = SafetyGate(d)
+    for cmd in (el("el_type", "AXTextField", "Temat", "Piątek"), el("el_type", "AXTextArea", "Message", "See you"),
+                el("el_press", "AXTab", "Inbox"), el("el_press", "AXRow", "Lunch"),
+                el("el_press", "AXPopUpButton", "Sort"), el("el_press", "AXCheckBox", "Bold")):
+        v = run(gate.check(cmd))
+        assert v.action == "allow" and v.backend == "role", cmd
+    assert d.calls == []
+    for cmd in (el("el_press", "AXButton", "Compose"), el("el_press", "AXLink", "Buy"),
+                el("el_press", "AXMenuItem", "Delete"), el("el_press", "AXGroup", "Wyślij"),
+                el("el_type", "AXSecureTextField", "Password", "x"),
+                el("el_type", "AXTextField", "Note", "my password is hunter2")):
+        run(gate.check(cmd))
+    assert len(d.calls) == 6
+    # A line break presses Return in the field: it still asks, role or not.
+    assert run(gate.check(el("el_type", "AXTextField", "Message", "hi\n"))).action == "confirm"
+
+
 def test_slow_decider_falls_back_to_local_heuristic():
     gate = SafetyGate(FakeDecider({"risk": 0}, delay_s=0.5), timeout_s=0.05)
     v = run(gate.check(parse_line('type "send the payment now"')))

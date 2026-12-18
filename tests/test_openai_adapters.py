@@ -24,10 +24,11 @@ QUESTIONS = [
 @contextmanager
 def mock_http(handler):
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    # Decisions uses the pooled client from providers._http; Jev opens its own.
-    with patch("httpx.AsyncClient", return_value=client), patch(
-        "freefall.decide.openai_decisions.client", return_value=client
-    ):
+    # Every adapter takes the pooled client from providers._http: one TLS
+    # session per endpoint, not a handshake per call.
+    with patch("freefall.decide.openai_decisions.client", return_value=client), patch(
+        "freefall.decide.jev.client", return_value=client
+    ), patch("freefall.providers.openai_responses.client", return_value=client):
         yield client
 
 
@@ -210,8 +211,27 @@ class AdapterTests(IsolatedAsyncioTestCase):
             + ["input_audio_buffer.commit", "response.create"],
         )
 
+    async def test_jev_and_responses_keep_their_connection_between_calls(self):
+        def handle(request):
+            if request.url.path.endswith("/responses"):
+                return httpx.Response(200, content=b'data: {"type":"response.completed","response":{}}\n\n')
+            return httpx.Response(200, json={"answers": {"done": {"type": "noul", "noul": 0.9}}})
+
+        with mock_http(handle) as client:
+            jev = JevDecider(api_key="test")
+            for _ in range(2):  # a client closed after the first call would fail the second
+                answers = await jev.decide(QUESTIONS[:1], text="x")
+                self.assertEqual(answers[0].probability, 0.9)
+                self.assertFalse(client.is_closed)
+            planner = OpenAIResponses(api_key="fake-test-key")
+            for _ in range(2):
+                self.assertEqual([c async for c in planner.stream([Message("user", "Hello")])], [])
+                self.assertFalse(client.is_closed)
+
     async def test_responses_missing_key_is_a_provider_error_before_connection(self):
-        with patch.dict("os.environ", {}, clear=True), patch("httpx.AsyncClient") as client:
+        with patch.dict("os.environ", {}, clear=True), patch(
+            "freefall.providers.openai_responses.client"
+        ) as client:
             stream = OpenAIResponses().stream([Message("user", "Hello")])
             with self.assertRaisesRegex(ProviderError, "OPENAI_API_KEY"):
                 await anext(stream)

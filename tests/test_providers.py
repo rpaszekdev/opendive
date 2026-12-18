@@ -99,6 +99,76 @@ def test_openrouter_and_compatible(mock, monkeypatch):
     assert "authorization" not in seen[1].headers
 
 
+def test_deepseek_plans_with_thinking_off(mock, monkeypatch):
+    seen = mock(lambda r: sse([
+        {"choices": [{"delta": {"content": 'press "Send"'}}]},
+        {"choices": [{"delta": {"content": "\n"}}], "usage": {"prompt_tokens": 7, "completion_tokens": 2}},
+    ]))
+    p = get_provider("deepseek:deepseek-flash", cfg_with(monkeypatch, DEEPSEEK_API_KEY="d"))
+    assert "".join(collect(p)) == 'press "Send"\n'
+    req, body = seen[0], json.loads(seen[0].content)
+    assert str(req.url) == "https://api.deepseek.com/chat/completions" and req.headers["authorization"] == "Bearer d"
+    # Thinking is on by default at DeepSeek and delays the first line by seconds.
+    assert body["model"] == "deepseek-flash" and body["thinking"] == {"type": "disabled"} and body["stream"] is True
+    assert body["messages"][-1]["content"][0]["image_url"]["url"].startswith("data:image/jpeg;base64,")
+    assert p.name == "deepseek:deepseek-flash" and p.timing.input_tokens == 7
+    # A text-first turn (no screenshot) is a plain string message.
+    collect(p, images=())
+    assert json.loads(seen[1].content)["messages"][-1]["content"] == "do it"
+
+
+def test_deepseek_without_a_key_fails_before_the_network(mock, monkeypatch):
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    seen = mock(lambda r: sse([]))
+    with pytest.raises(ProviderError, match="DEEPSEEK_API_KEY"):
+        collect(get_provider("deepseek:deepseek-flash", Config()))
+    assert seen == []
+
+
+def test_mistral_plans_with_only_the_fields_mistral_knows(mock, monkeypatch):
+    seen = mock(lambda r: sse([
+        {"choices": [{"delta": {"content": 'press "Send"'}}]},
+        {"choices": [{"delta": {"content": "\n"}}], "usage": {"prompt_tokens": 7, "completion_tokens": 2}},
+    ]))
+    p = get_provider("mistral:mistral-small-latest", cfg_with(monkeypatch, MISTRAL_API_KEY="m"))
+    assert "".join(collect(p)) == 'press "Send"\n'
+    req, body = seen[0], json.loads(seen[0].content)
+    assert str(req.url) == "https://api.mistral.ai/v1/chat/completions" and req.headers["authorization"] == "Bearer m"
+    # Mistral refuses a request with a field it does not know, and takes an image as a plain URL string.
+    assert set(body) == {"model", "messages", "stream", "max_tokens", "temperature"}
+    assert body["model"] == "mistral-small-latest" and body["stream"] is True and body["max_tokens"] == 50
+    image = body["messages"][-1]["content"][0]
+    assert image["type"] == "image_url" and image["image_url"].startswith("data:image/jpeg;base64,")
+    assert p.name == "mistral:mistral-small-latest" and p.timing.input_tokens == 7
+    # A text-first turn (no screenshot) is a plain string message.
+    collect(p, images=())
+    assert json.loads(seen[1].content)["messages"][-1]["content"] == "do it"
+
+
+def test_mistral_without_a_key_fails_before_the_network(mock, monkeypatch):
+    monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
+    seen = mock(lambda r: sse([]))
+    with pytest.raises(ProviderError, match="MISTRAL_API_KEY"):
+        collect(get_provider("mistral:mistral-small-latest", Config()))
+    assert seen == []
+
+
+def test_a_mistral_model_answers_decisions_in_json_mode(mock, monkeypatch):
+    from freefall.decide.base import Question
+
+    reply = {"answers": [{"name": "risky", "type": "predicate", "probability": 0.9}]}
+    seen = mock(lambda r: sse([{"choices": [{"delta": {"content": json.dumps(reply)}}]}]))
+    decider = get_decider("structured:mistral:ministral-8b-latest", cfg_with(monkeypatch, MISTRAL_API_KEY="m"))
+    answer = asyncio.run(decider.decide([Question("risky", "predicate", "Does this send something?")], text="press Send"))[0]
+    assert answer.probability == 0.9 and decider.name == "structured:mistral:ministral-8b-latest"
+    # JSON mode: the reply is JSON by construction, not by the model's good will.
+    assert json.loads(seen[0].content)["response_format"] == {"type": "json_object"}
+    # The planner's own calls stay plain text.
+    planner = get_provider("mistral:mistral-small-latest", cfg_with(monkeypatch, MISTRAL_API_KEY="m"))
+    collect(planner, images=())
+    assert "response_format" not in json.loads(seen[1].content)
+
+
 def test_http_error_is_sanitized(mock, monkeypatch):
     mock(lambda r: httpx.Response(404, json={"error": {"message": "model gone", "code": 404}, "user_id": "user_secret"}))
     p = get_provider("openrouter:x/y", cfg_with(monkeypatch, OPENROUTER_API_KEY="o"))
