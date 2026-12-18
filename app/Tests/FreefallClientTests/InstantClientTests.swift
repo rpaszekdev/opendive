@@ -32,12 +32,13 @@ import Testing
         var out = executor(.dryRun, opens: opens).execute(.open(target: "Safari"), mapping: nil)
         #expect(out.ok && out.via == "dry-run" && out.observed["open"] == "app" && out.planned.isEmpty)
         #expect(opens.calls.isEmpty)
-        // Background opens without bringing it forward; drive brings it forward.
+        // Asked for by name, the app comes forward in background too (the planner has to see it);
+        // drive brings it forward as before.
         out = executor(.background, opens: opens).execute(.open(target: "Safari"), mapping: nil)
         #expect(out.ok && out.via == "workspace")
         out = executor(.drive, opens: opens).execute(.open(target: "downloads"), mapping: nil)
         #expect(out.ok && out.observed["open"] == "folder")
-        #expect(opens.calls.map(\.1) == [false, true])
+        #expect(opens.calls.map(\.1) == [true, true])
         // Not found, in every mode, and no event is ever posted (Guide refuses
         // before it even looks the name up).
         for mode in InputMode.allCases {
@@ -55,6 +56,10 @@ import Testing
         #expect(e.execute(.open(target: "downloads"), mapping: nil).error == "off_target_app")
         #expect(e.execute(.open(target: "FixtureApp"), mapping: nil).ok)
         #expect(opens.calls.count == 1)
+        // Bound to one app in the background, it opens behind what the user is doing.
+        let quiet = Opens()
+        #expect(executor(.background, target: "FixtureApp", opens: quiet).execute(.open(target: "FixtureApp"), mapping: nil).ok)
+        #expect(quiet.calls.map(\.1) == [false])
     }
 
     @Test func instantLinesParseOnTheClient() {

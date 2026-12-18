@@ -6,7 +6,8 @@ import FreefallCore
 //
 //   freefall-client connect [--brain URL] [--mode background|dry-run|drive|guide] [--target-app NAME] [--capture screen|app]
 //               [--confirmations on|off] [--fps 4] [--text "task"] [--overlay] [--drive-consent] [--once SECONDS]
-//               [--tts system|openai|off]
+//               [--tts system|openai|off] [--talk]     --talk: hold ⌃Space, speak, let go (push to talk)
+//               [--ask]                                --ask: a box at the bottom of the screen to type a request into
 //               [--live [--live-provider gemini-live:gemini-4-live] [--speak]]
 //   freefall-client act [--mode ...] [--target-app NAME] LINE...      run lines locally (no brain)
 //   freefall-client ax --app NAME [--depth N]                         print the AX tree
@@ -14,6 +15,7 @@ import FreefallCore
 //   freefall-client read --app NAME --id IDENT                        element value or title
 //   freefall-client elements --app NAME [--mode ...] [LINE...]        the element table; run `press #N` lines on it
 //   freefall-client overlay-demo [--seconds N] [--state all|...]      show the overlay states
+//   freefall-client play                                              try the overlay by hand: buttons for each interaction
 //   freefall-client doctor                                            permissions and displays
 
 struct Args {
@@ -23,7 +25,7 @@ struct Args {
 
     init(_ argv: [String]) {
         var i = 0
-        let flagNames: Set<String> = ["overlay", "drive-consent", "json", "no-capture", "help", "no-ax", "sheet", "in-app-frame", "full-display", "live", "speak", "rect"]
+        let flagNames: Set<String> = ["overlay", "talk", "ask", "drive-consent", "json", "no-capture", "help", "no-ax", "sheet", "in-app-frame", "full-display", "live", "speak", "rect"]
         while i < argv.count {
             let a = argv[i]
             if a.hasPrefix("--") {
@@ -63,10 +65,22 @@ usage: freefall-client <command> [options]
   read          print an element's value
   elements      print the element table the client sends; act on it by id
   overlay-demo  show the overlay states (companion, bubble, pill, ink)
+  play          try the overlay by hand: it follows your pointer, buttons trigger each interaction
   doctor        check permissions and displays
+  permissions   ask macOS for the permissions that are missing, then print them
 """
 
 var argv = Array(CommandLine.arguments.dropFirst())
+// Opened as an app with nothing to do (a double click, Spotlight, or macOS reopening it after a
+// permission was switched on): start the brain and the client the way scripts/talk.sh does.
+if argv.isEmpty, let script = Launcher.script {
+    do {
+        try Launcher.run(script)
+        exit(0)
+    } catch {
+        fail("cannot start \(script): \(error.localizedDescription)")
+    }
+}
 guard let sub = argv.first else {
     print(usage)
     exit(2)
@@ -117,10 +131,15 @@ case "elements":
     Probe.elements(app: app, lines: args.positional, mode: mode)
 case "doctor":
     Doctor.run()
+case "permissions":
+    Doctor.request()
+    Doctor.run()
 case "connect":
     Connect.run(args)
 case "overlay-demo":
     OverlayDemo.run(args)
+case "play":
+    OverlayPlay.run(args)
 case "-h", "--help", "help":
     print(usage)
 default:

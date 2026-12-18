@@ -13,10 +13,12 @@ public enum Theme {
     }
 
     public enum Palette {
-        public static let canopy = dynamic(0xFF6233, 0xFF7246)
-        public static let canopyHi = dynamic(0xFF8F61, 0xFF9C73)
-        public static let canopyDeep = dynamic(0xE34A1C, 0xF0582B)
-        public static let canopySoft = dynamic(0xFF6233, 0xFF7246, la: 0.12, da: 0.16)
+        // The app's accent: blue (Freefall's was orange), for buttons, links and the
+        // listening ring; names kept from upstream. The cursor is the mascot sprite.
+        public static let canopy = dynamic(0x2F7BFF, 0x4D8FFF)
+        public static let canopyHi = dynamic(0x6AA5FF, 0x82B3FF)
+        public static let canopyDeep = dynamic(0x1A5FE0, 0x2E72F2)
+        public static let canopySoft = dynamic(0x2F7BFF, 0x4D8FFF, la: 0.12, da: 0.16)
         public static let sky = dynamic(0x5E9BFF, 0x7EAFFF)
         public static let hold = dynamic(0xF2A600, 0xFFBB2E)
         public static let holdDeep = dynamic(0xD48A00, 0xE8A010)
@@ -31,6 +33,14 @@ public enum Theme {
         public static let surfaceSunken = dynamic(0xF2F3F5, 0x15171C)
         public static let materialTint = dynamic(0xFFFFFF, 0x1E2028, la: 0.72, da: 0.78)
         public static let stratos = Color(nsColor: NSColor(hex: 0x0E1222))
+        // The cursor's own colours, from the site: what it draws is marker yellow over a
+        // darker shade, its lace is a paler yellow over brown, and what floats beside it
+        // (toast, pills) is night blue with white text. The same in light and dark.
+        public static let marker = Color(nsColor: NSColor(hex: 0xFFCF00))
+        public static let markerShade = Color(nsColor: NSColor(hex: 0xB68712, alpha: 0.4))
+        public static let lace = Color(nsColor: NSColor(hex: 0xFFDA3B))
+        public static let laceShade = Color(nsColor: NSColor(hex: 0x80531C))
+        public static let night = Color(nsColor: NSColor(hex: 0x131E30))
     }
 
     public enum Gradient {
@@ -61,6 +71,10 @@ public enum Theme {
         public static let caption = Font.system(size: 11, weight: .medium)
         public static let mono = Font.system(size: 11, design: .monospaced)
         public static let monoStrong = Font.system(size: 11, weight: .semibold, design: .monospaced)
+        /// What the cursor writes: labels next to a target, notes on the board.
+        /// ponytail: Bradley Hand ships with macOS (the system font if it is missing);
+        /// the site uses Caveat Bold, which needs a font file in a resource bundle.
+        public static func hand(_ size: CGFloat) -> Font { .custom("BradleyHandITCTT-Bold", size: size) }
     }
 
     public enum Radius {
@@ -90,12 +104,19 @@ public enum Theme {
     }
 
     public enum Buddy {
-        public static let size: CGFloat = 28
-        public static let tip = CGPoint(x: 3, y: 3)
-        public static let tipToCenter = CGSize(width: 13, height: 13)
+        /// The cursor on the overlay, in points (the 128 px sprite stays sharp at 2x).
+        public static let size: CGFloat = 40
+        public static let tip = CGPoint(x: CursorGeometry.tip.x * size, y: CursorGeometry.tip.y * size)
+        public static let tipToCenter = CGSize(width: size / 2 - tip.x, height: size / 2 - tip.y)
         public static let restOffset = CGSize(width: 24, height: 20)
         public static let breathPeriod: Double = 3.6
-        public static func flightDuration(_ d: CGFloat) -> Double { min(max(Double(d) / 900, 0.55), 1.2) }
+        /// As quick as the site's cursor: 0.35 s for a short hop, 0.74 s across the screen.
+        public static func flightDuration(_ d: CGFloat) -> Double { min(max(Double(d) / 1400, 0.35), 0.74) }
+        /// The lace behind the cursor, in points; shorter while it draws, so the ring stays clear.
+        public static let laceLength: Double = 88
+        public static let laceLengthDrawing: Double = 48
+        /// How small the cursor gets while it draws (28 of its 40 points, as on the site).
+        public static let drawingScale: Double = 0.7
         public static func arcLift(_ d: CGFloat) -> CGFloat { min(d * 0.22, 110) }
         public static let trailSamples = 12
         public static let trailStep: Double = 0.022
@@ -176,7 +197,23 @@ public struct FloatingSurface<S: Shape>: ViewModifier {
     }
 }
 
+/// What floats beside the cursor (pill, toast, confirmation): night blue with
+/// white text, as on the site, and the same over a light app and a dark one.
+public struct OverlaySurface<S: Shape>: ViewModifier {
+    let shape: S
+    public func body(content: Content) -> some View {
+        let contrast = Theme.Accessibility.increaseContrast
+        content
+            .background(shape.fill(Theme.Palette.night.opacity(Theme.Accessibility.reduceTransparency || contrast ? 1 : 0.94)))
+            .overlay(shape.stroke(Color.white.opacity(contrast ? 0.6 : 0.14), lineWidth: contrast ? 1 : 0.5))
+            .shadow(color: .black.opacity(0.22), radius: 9, y: 6)
+            .environment(\.colorScheme, .dark)  // ink, hairlines and buttons inside read as on a dark surface
+    }
+}
+
 extension View {
+    public func overlaySurface<S: Shape>(_ shape: S) -> some View { modifier(OverlaySurface(shape: shape)) }
+
     public func floatingSurface<S: Shape>(_ shape: S, material: Material = .ultraThinMaterial) -> some View {
         modifier(FloatingSurface(shape: shape, material: material))
     }

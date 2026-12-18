@@ -21,6 +21,10 @@ public struct SessionConfig {
     public var autoConfirm: Bool? = nil
     public var staleMs: Double = 1500
     public var flyBeforeActing = true
+    /// With `flyBeforeActing`: the action fires when the Drop takes off, not
+    /// when it lands, so a step does not wait 0.6-1.2 s for the flight. The
+    /// Drop still flies to where the action was. false: land first, then act.
+    public var actWhileFlying = true
     /// Stop a running command when the user touches the mouse or keyboard.
     /// nil = by mode: on for drive and dry-run, off for background (the user
     /// keeps working while Freefall acts inside another app; Esc twice still
@@ -221,28 +225,63 @@ public final class ClientSession {
         stateTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.publishState() }
     }
 
-    func startCapture() {
+    /// A new capturer goes on counting where the last one stopped: the brain refuses a frame
+    /// number it has already seen.
+    func makeCapturer() -> ScreenCapturer {
         let c = ScreenCapturer(options: configCapture(), clock: clock) { [weak self] f in
-            DispatchQueue.main.async { self?.sendFrame(f) }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if self.captureRetrying {
+                    self.captureRetrying = false
+                    self.events.log("capture is back")
+                }
+                self.sendFrame(f)
+            }
         }
         c.onLog = { [weak self] m in DispatchQueue.main.async { self?.events.log(m) } }
         c.onError = { [weak self] e in
             DispatchQueue.main.async {
-                self?.events.log(e)
-                if e.contains("target app exited") { self?.capturing = false }
+                guard let self else { return }
+                if e.contains("target app exited") {
+                    self.events.log(e)
+                    self.capturing = false
+                } else {
+                    self.retryCapture(after: e)
+                }
             }
         }
+        c.seq = capturer?.seq ?? 0
+        return c
+    }
+
+    func startCapture() {
+        let c = makeCapturer()
+        capturer?.stop()
         capturer = c
         capturing = true
         Task {
             do { try await c.start() } catch {
-                await MainActor.run {
-                    self.capturing = false
-                    self.events.log("capture failed: \(error.localizedDescription)")
-                }
+                await MainActor.run { self.retryCapture(after: "capture failed: \(error.localizedDescription)") }
             }
         }
         watchTargetApp()
+    }
+
+    /// Capture stops when the display sleeps or the screen locks, and fails until macOS allows it.
+    /// Keep trying, quietly, so the next request has a screen without a restart. Private mode has
+    /// its own way back (`watchTargetApp`).
+    static let captureRetrySeconds = 3.0
+    var captureRetrying = false
+
+    func retryCapture(after why: String) {
+        capturing = false
+        guard !config.isPrivate else { return events.log(why) }
+        if !captureRetrying { events.log("\(why); trying again every \(Int(Self.captureRetrySeconds)) s") }
+        captureRetrying = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.captureRetrySeconds) { [weak self] in
+            guard let self, !self.stopped, !self.capturing else { return }
+            self.startCapture()
+        }
     }
 
     /// False when target-app capture refused (app not on screen yet) or the
@@ -292,8 +331,29 @@ public final class ClientSession {
     }
 
     public func sendText(_ text: String) {
+        guard ready() else { return }
         resumeInput()
         send(EventType.inputTextAppend, ["text": text])
+    }
+
+    /// Whether macOS lets this app click and type. Replaceable in tests.
+    public var accessibility: () -> Bool = { AXPermission.trusted }
+    public static let needsAccessibility = "Allow Accessibility for OpenDive"
+
+    /// Called before a request goes out. Background and drive act through Accessibility: without it
+    /// macOS drops every click and key press without a word, and the task would only pretend to run.
+    /// So say so, ask macOS again, and send nothing.
+    public func ready() -> Bool {
+        if config.mode == .background || config.mode == .drive, !accessibility() {
+            overlay?.model.showError(Self.needsAccessibility)
+            events.log("not sent: macOS has not allowed Accessibility for this app, so it cannot click or type. "
+                       + "Switch it on in System Settings, Privacy & Security, Accessibility.")
+            _ = AXPermission.check(prompt: true)
+            return false
+        }
+        let e = executor
+        work.async { e.newRequest() }  // its state lives on that queue
+        return true
     }
 
     public func sendAudio(_ chunk: Data, seq: UInt32) {
@@ -527,7 +587,7 @@ public final class ClientSession {
         let w = i.params["w"]?.double ?? i.params["r"].map { ($0.double ?? 10) * 2 } ?? 40
         let h = i.params["h"]?.double ?? w
         let a = m.toGlobal(x, y), b = m.toGlobal(x + w, y + h)
-        let color = Theme.Palette.canopy
+        let color = Theme.Palette.marker
         o.model.draw(.init(shape: i.shape, rect: CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y), color: color,
                            until: BuddyModel.now + Double(i.ttl_ms ?? 1200) / 1000, text: i.params["text"]?.string,
                            clip: inkClip(m)))
@@ -587,18 +647,22 @@ public final class ClientSession {
         events.guide(mark)
         guard let o = overlay else { return }
         let until = BuddyModel.now + BuddyModel.guideInkSeconds
-        let color = Theme.Palette.canopy
+        let color = Theme.Palette.marker
         let clip = inkClip(mapping)
         switch mark.kind {
         case "clear":
             o.model.clearInk()
         case "point":
-            if let p = mark.point { o.model.point(to: p) }
-            if let label = mark.label, !label.isEmpty, let r = mark.rect {
-                o.model.draw(.init(shape: "label", rect: r, color: color, until: until, text: label))
+            // An element: the cursor flies to it and draws a ring round it by hand. A bare point: it flies there and stays.
+            let element = mark.rect.flatMap { $0.width > 2 && $0.height > 2 ? $0 : nil }
+            let ring = element.map { HandOval.fitted(HandOval.box(around: $0)) }  // as drawn, so the label sits by it
+            if let ring {
+                o.model.draw(.init(shape: "circle", rect: ring, color: color, until: until, clip: clip))
+            } else if let p = mark.point {
+                o.model.point(to: p)
             }
-            if let r = mark.rect, r.width > 2, r.height > 2 {  // an element: outline it too
-                o.model.draw(.init(shape: "highlight", rect: r, color: color, until: until, clip: clip))
+            if let label = mark.label, !label.isEmpty, let r = mark.rect {
+                o.model.draw(.init(shape: "label", rect: ring ?? r, color: color, until: until, text: label))
             }
         case "arrow":
             if let r = mark.rect, let p = mark.point {
@@ -610,6 +674,42 @@ public final class ClientSession {
     }
 
     // MARK: - Commands
+
+    /// Where the cursor goes for a command with no point of its own: the middle of what has the
+    /// keyboard, or nowhere when it is already on it.
+    static func landing(in frame: CGRect?, tip: CGPoint) -> CGPoint? {
+        guard let f = frame, !f.contains(tip) else { return nil }
+        return CGPoint(x: f.midX, y: f.midY)
+    }
+
+    func showLanding(_ frame: CGRect?, ticket: UUID) {
+        guard generation == ticket, let o = overlay, let p = Self.landing(in: frame, tip: o.model.pose.tip) else { return }
+        o.model.fly(to: p)
+    }
+
+    /// A newly opened app has no place on screen until its window is up: look for it for a moment,
+    /// off the input queue (the next command does not wait for it), and send the cursor there.
+    static let openedLookups = 10
+    static let openedLookupSeconds = 0.2
+
+    func showOpened(_ path: String, ticket: UUID) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            for _ in 0..<Self.openedLookups {
+                if let frame = Executor.pid(ofAppAt: path).flatMap(Executor.keyboardFrame(pid:)) {
+                    return DispatchQueue.main.async { self?.showLanding(frame, ticket: ticket) }
+                }
+                usleep(useconds_t(Self.openedLookupSeconds * 1_000_000))
+            }
+        }
+    }
+
+    /// Lines worth naming on the pill: the ones that touch the app, not waits and notes.
+    static func shownOnPill(_ c: Command) -> Bool {
+        switch c {
+        case .wait, .say, .done, .note, .taskAdd, .taskActivate, .taskDone, .inspect: return false
+        default: return true
+        }
+    }
 
     /// Run queued commands one at a time; acknowledge each.
     func pump() {
@@ -629,6 +729,9 @@ public final class ClientSession {
             if case .rejected(let r)? = parsed?.result { reason = r }
             finish(cmd, ExecOutcome(ok: false, error: "bad_command: \(reason)", via: "none"))
             return
+        }
+        if !command.isShow, Self.shownOnPill(command) {  // what it is doing now, in the line's own words
+            overlay?.model.setLabel(BuddyState.working.word, detail: cmd.line)
         }
         if command.element != nil {
             runElement(cmd, command, backend: backend, ticket: ticket)
@@ -654,23 +757,40 @@ public final class ClientSession {
             finish(cmd, out)
             return
         }
-        // The Drop flies to the target first; the action fires on landing.
+        // The Drop flies to the target; the action fires at take-off
+        // (`actWhileFlying`) or on landing.
         var target: CGPoint?
         if let pt = command.point, let m = mapping {
             let g = m.toGlobal(Double(pt.x), Double(pt.y))
             target = CGPoint(x: g.x, y: g.y)
         }
+        // Keys, text and "open" have no point of their own: the cursor goes to what gets them.
+        let pointless = target == nil && overlay != nil && config.flyBeforeActing && Self.shownOnPill(command)
+        var opens = false
+        if case .open = command { opens = true }
         let run = { [weak self] in
             guard let self, self.generation == ticket else { return }
             self.work.async {
+                if pointless, !opens {
+                    let frame = backend.keyboardFrame()
+                    DispatchQueue.main.async { self.showLanding(frame, ticket: ticket) }
+                }
                 let out = backend.execute(command, mapping: mapping)
+                let opened = backend.opened
                 DispatchQueue.main.async {
-                    if self.generation == ticket { self.finish(cmd, out) }
+                    guard self.generation == ticket else { return }
+                    if pointless, opens, out.ok, let path = opened { self.showOpened(path, ticket: ticket) }
+                    self.finish(cmd, out)
                 }
             }
         }
         if let o = overlay, let t = target, config.flyBeforeActing {
-            o.model.fly(to: t) { run() }
+            if config.actWhileFlying {
+                o.model.fly(to: t)
+                run()
+            } else {
+                o.model.fly(to: t) { run() }
+            }
         } else {
             run()
         }
@@ -699,7 +819,12 @@ public final class ClientSession {
             }
         }
         if let o = overlay, let c = entry.snapshot.center, config.flyBeforeActing, !command.isShow {
-            o.model.fly(to: CGPoint(x: c.x, y: c.y)) { run() }
+            if config.actWhileFlying {
+                o.model.fly(to: CGPoint(x: c.x, y: c.y))
+                run()
+            } else {
+                o.model.fly(to: CGPoint(x: c.x, y: c.y)) { run() }
+            }
         } else {
             run()
         }

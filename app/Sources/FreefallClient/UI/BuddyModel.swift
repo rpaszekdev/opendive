@@ -9,19 +9,14 @@ import SwiftUI
 public final class BuddyModel: ObservableObject {
     public struct Pose: Equatable {
         public var tip: CGPoint = .zero
+        /// Radians about the tip: the cursor turns so its tip leads the way it is going.
         public var tilt: Double = 0
         public var scale: Double = 1
         public var breath: Double = 0  // 0...1
-        public var trail: [TrailDot] = []
+        /// The shoelace behind the cursor, in global points.
+        public var lace = LaceShape.none
         public var shake: CGFloat = 0
         public var time: Double = 0
-    }
-
-    public struct TrailDot: Equatable, Identifiable {
-        public var id: Int
-        public var point: CGPoint
-        public var size: CGFloat
-        public var alpha: Double
     }
 
     public struct Bubble: Equatable {
@@ -63,9 +58,9 @@ public final class BuddyModel: ObservableObject {
         }
     }
 
-    /// A drawing on the overlay. Shapes: circle, rect (inspect), highlight,
-    /// arrow (from `rect.origin` to `end`), label (a bubble next to `rect`),
-    /// text. Fades out over its last `fade` seconds.
+    /// A drawing on the overlay. Shapes: circle (the hand-drawn ring), rect
+    /// (inspect), highlight, arrow (from `rect.origin` to `end`), label
+    /// (handwriting next to `rect`), text. Fades out over its last `fade` seconds.
     public struct Ink: Identifiable, Equatable {
         public var id = UUID()
         public var shape: String
@@ -79,10 +74,31 @@ public final class BuddyModel: ObservableObject {
         /// points); nil draws anywhere.
         public var clip: [CGRect]?
         public var fade: Double = 0.8
+        /// When the cursor starts to draw it; nil is drawn whole at once.
+        public var born: Double?
+
+        public init(shape: String, rect: CGRect, color: Color, until: Double, text: String? = nil, end: CGPoint? = nil,
+                    clip: [CGRect]? = nil, fade: Double = 0.8)
+        {
+            self.shape = shape
+            self.rect = rect
+            self.color = color
+            self.until = until
+            self.text = text
+            self.end = end
+            self.clip = clip
+            self.fade = fade
+        }
 
         public func opacity(at t: Double) -> Double {
             guard fade > 0 else { return t < until ? 1 : 0 }
             return max(0, min(1, (until - t) / fade))
+        }
+
+        /// How much of it is drawn at `t`, 0...1.
+        public func progress(at t: Double) -> Double {
+            guard let born else { return 1 }
+            return min(max((t - born) / HandOval.duration, 0), 1)
         }
     }
 
@@ -98,9 +114,6 @@ public final class BuddyModel: ObservableObject {
     @Published public var ink: [Ink] = []
     @Published public var visible = true
     @Published public private(set) var burstStart: Double?
-    @Published public private(set) var ripple: (point: CGPoint, time: Double)? {
-        didSet {}
-    }
 
     public var followPointer = true
     /// Global frame of the visible pill (for click routing), set by the view.
@@ -109,6 +122,14 @@ public final class BuddyModel: ObservableObject {
     public var onConfirm: ((String, Bool) -> Void)?
 
     var flight: Flight?
+    /// Whether the cursor squashes when this flight lands: it does for a click, not for pointing.
+    var tapOnLanding = true
+    var tapAt: Double?
+    /// The ring being drawn: the cursor rides the pen from `start` on.
+    var pen: (box: CGRect, start: Double)?
+    var penScale = 1.0
+    var steering = Steering()
+    var lace = Lace()
     var landing: [(Double, () -> Void)] = []
     var velocity = CGPoint.zero
     var lastAdvance: Double = 0
@@ -179,14 +200,35 @@ public final class BuddyModel: ObservableObject {
     public func setMicLevel(_ level: Double) { rawLevel = min(1, max(0, level)) }
 
     public func draw(_ i: Ink) {
+        var i = i
+        if i.shape == "circle" {
+            i.rect = HandOval.fitted(i.rect)
+            // The cursor draws the ring itself when the ring lasts long enough to watch: it flies to where the
+            // line starts, then rides the pen. A brief ring (a 0.9 s "found it" mark) is shown whole instead,
+            // or it would fade before the pen got round.
+            if i.until - Self.now >= Self.ringWatchSeconds + i.fade {
+                fly(to: HandOval.pen(in: i.rect, progress: 0), tap: false)  // with Reduce Motion it is there at once
+                if !Theme.Motion.reduce {
+                    let start = Self.now + (flight?.duration ?? 0)
+                    i.born = start
+                    pen = (i.rect, start)
+                }
+                holdUntil = i.until  // it stays by its ring until the ring goes
+            }
+        }
         ink.append(i)
         if ink.count > 24 { ink.removeFirst(ink.count - 24) }
     }
+
+    /// The longest the cursor needs to reach a ring and draw it.
+    static let ringWatchSeconds = Theme.Buddy.flightDuration(.greatestFiniteMagnitude) + HandOval.duration
 
     /// `clear`, and Esc: every drawing goes at once.
     public func clearInk() {
         if !ink.isEmpty { ink.removeAll() }
         holdUntil = nil
+        pen = nil
+        velocity = .zero  // it starts after the pointer from rest, not with the speed it had before it was held
     }
 
     /// While set and in the future, the companion stays where it landed
@@ -196,14 +238,18 @@ public final class BuddyModel: ObservableObject {
     /// Guide: fly to a target and stay there for `hold` seconds. The user's
     /// real pointer never moves: only the overlay does.
     public func point(to target: CGPoint, hold: Double = BuddyModel.guideInkSeconds) {
-        fly(to: target)
+        fly(to: target, tap: false)
         holdUntil = Self.now + hold + (flight?.duration ?? 0)
     }
 
-    /// Fly the tip to a global point; `then` runs 50 ms after landing (the click).
-    public func fly(to target: CGPoint, then: (() -> Void)? = nil) {
+    /// Fly the tip to a global point; `then` runs 50 ms after landing (the
+    /// click). `tap` is the squash on landing: yes for a click, no for pointing.
+    public func fly(to target: CGPoint, tap: Bool = true, then: (() -> Void)? = nil) {
         let t = Self.now
         holdUntil = nil
+        pen = nil
+        velocity = .zero
+        tapOnLanding = tap
         if Theme.Motion.reduce {
             pose.tip = target
             flight = nil
@@ -221,8 +267,6 @@ public final class BuddyModel: ObservableObject {
         }
     }
 
-    public func clickRipple(at p: CGPoint) { ripple = (p, Self.now) }
-
     // MARK: - Frame step
 
     public func advance(pointer: CGPoint, now t: Double = BuddyModel.now) {
@@ -235,18 +279,25 @@ public final class BuddyModel: ObservableObject {
         let lv = micLevel + (rawLevel - micLevel) * (1 - exp(-dt / tau))
         if abs(lv - micLevel) > 0.002 { micLevel = lv }
 
+        var base = 1.0  // the flight's own swell; the tap and the pen scale it further below
+        var riding = false
         if let f = flight {
-            let pz = f.pose(at: t)
+            let pz = f.pose(at: t)  // its tilt is not used: the heading comes from the movement itself
             p.tip = pz.point
-            p.tilt = pz.tilt
-            p.scale = pz.scale
-            p.trail = f.trail(at: t).enumerated().map { TrailDot(id: $0.offset, point: $0.element.0, size: $0.element.1, alpha: $0.element.2) }
+            base = pz.scale
             if f.finished(at: t) {
                 flight = nil
-                p.trail = []
-                p.tilt = 0
-                p.scale = 1
-                clickRipple(at: f.end)
+                base = 1
+                steering.land(at: p.tip)  // landed: turn back to rest, tip on the target
+                if tapOnLanding { tapAt = t }
+            }
+        } else if let job = pen, t >= job.start {
+            let u = (t - job.start) / HandOval.duration
+            p.tip = HandOval.pen(in: job.box, progress: u)
+            riding = u < 1
+            if !riding {
+                pen = nil
+                steering.land(at: p.tip)
             }
         } else if followPointer && state != .working && state != .waiting && !(holdUntil.map { t < $0 } ?? false) {
             // Critically-damped-ish spring toward pointer + rest offset.
@@ -256,7 +307,24 @@ public final class BuddyModel: ObservableObject {
             let ay = k * (target.y - p.tip.y) - damp * velocity.y
             velocity = CGPoint(x: velocity.x + ax * dt, y: velocity.y + ay * dt)
             p.tip = CGPoint(x: p.tip.x + velocity.x * dt, y: p.tip.y + velocity.y * dt)
-            p.trail = []
+        }
+        if Theme.Motion.reduce {  // no turning, no lace, no squash
+            steering = Steering()
+            lace.clear()
+            p.tilt = 0
+            p.lace = .none
+            p.scale = 1
+        } else {
+            steering.moved(to: p.tip)
+            steering.advance(dt: dt)
+            p.tilt = steering.tilt
+            let size = Double(Theme.Buddy.size)
+            let notch = CursorGeometry.notch(tip: p.tip, size: Theme.Buddy.size, tilt: p.tilt)
+            lace.track(tip: p.tip, notch: notch, now: t)
+            p.lace = lace.shape(now: t, notch: notch, length: riding ? Theme.Buddy.laceLengthDrawing : Theme.Buddy.laceLength,
+                                size: size)
+            penScale += ((riding ? Theme.Buddy.drawingScale : 1) - penScale) * (1 - exp(-dt / 0.07))
+            p.scale = base * penScale * Tap.scale(at: t - (tapAt ?? -.infinity))
         }
         // landing callbacks
         if !landing.isEmpty {
@@ -281,7 +349,7 @@ public final class BuddyModel: ObservableObject {
         if let c = confirm, c.remaining(at: t) <= 0 { answerConfirm(false) }  // time-out means no
         if ink.contains(where: { $0.until < t }) { ink.removeAll { $0.until < t } }
         if let h = holdUntil, t >= h { holdUntil = nil; velocity = .zero }
-        if let r = ripple, t - r.time > 0.6 { ripple = nil }
+        if let tap = tapAt, t - tap > Tap.duration { tapAt = nil }
         if let b = burstStart, t - b > 0.7 { burstStart = nil }
         pose = p
     }

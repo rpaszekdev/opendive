@@ -111,6 +111,18 @@ enum Connect {
         }
         session = s
         s.start()
+        let talk = args.flags.contains("talk")
+        if talk { Talk.start(session: s, overlay: overlay, log: log) }
+        if args.flags.contains("ask") { Ask.start(session: s, shortcut: !talk, log: log) }  // with voice, ⌃Space is push to talk
+        // Someone is at the keyboard: ask macOS now for what this run needs. Asking shows the system
+        // dialogs, so not on a run that sends no screen.
+        if (talk || args.flags.contains("ask")) && s.config.captureEnabled {
+            let missing = Doctor.request(microphone: talk)
+            if !missing.isEmpty {
+                log("macOS has not allowed yet: \(missing.joined(separator: ", ")). Allow them in System Settings, Privacy & Security, then start again.")
+                overlay?.model.showError("Allow \(missing[0]) first")
+            }
+        }
         if let once = args.options["once"].flatMap(Double.init) {
             DispatchQueue.main.asyncAfter(deadline: .now() + once) {
                 log("done after \(once) s; frames sent \(s.connection.sentFrames), events sent \(s.connection.sentEvents)")
@@ -126,6 +138,21 @@ enum Connect {
 
 /// `freefall-client doctor`: permissions, displays, keyboard layout. Prompts for nothing.
 enum Doctor {
+    /// `freefall-client permissions`, and the start of `connect --talk`: ask
+    /// macOS for what is missing. Each permission shows its own dialog once and
+    /// puts this app in its list in System Settings, Privacy & Security.
+    /// Returns the names still missing. Screen Recording only counts after a restart.
+    @discardableResult static func request(microphone: Bool = true) -> [String] {
+        if microphone, AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined { AVCaptureDevice.requestAccess(for: .audio) { _ in } }
+        if !CGPreflightScreenCaptureAccess() { _ = CGRequestScreenCaptureAccess() }
+        if !AXPermission.trusted { _ = AXPermission.check(prompt: true) }
+        if !CGPreflightListenEventAccess() { _ = CGRequestListenEventAccess() }
+        let missing = [("Screen Recording", CGPreflightScreenCaptureAccess()), ("Accessibility", AXPermission.trusted),
+                       ("Input Monitoring", CGPreflightListenEventAccess()),
+                       ("Microphone", !microphone || AVCaptureDevice.authorizationStatus(for: .audio) == .authorized)]
+        return missing.filter { !$0.1 }.map(\.0)
+    }
+
     static func run() {
         func line(_ k: String, _ ok: Bool, _ note: String = "") { print("\(ok ? "ok  " : "MISS") \(k)\(note.isEmpty ? "" : "  (\(note))")") }
         line("Screen Recording", CGPreflightScreenCaptureAccess())
