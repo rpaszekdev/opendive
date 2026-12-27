@@ -1,10 +1,11 @@
 """Speech to text while the person is still talking.
 
-`mistral:voxtral-mini-transcribe-realtime-3` (any Mistral model id with "realtime" in it) takes the
+`mistral:voxtral-mini-transcribe-realtime-3-1` (any Mistral model id with "realtime" in it) takes the
 microphone as it comes over a WebSocket and sends the words back as they are said. It also judges
 from what was said, not only from the silence, when the speaker has finished ("Show me the ..." has
 not), so a request starts sooner after a finished sentence and is not cut off in the middle of one.
 Protocol: https://docs.mistral.ai/studio/audio/speech-to-text/turn-detection
+3.0 will not do: it refuses `input_audio.flush_now`, which `_read` sends when a turn ends.
 """
 from __future__ import annotations
 

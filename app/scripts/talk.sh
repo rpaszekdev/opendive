@@ -11,7 +11,7 @@
 # Models come from the environment:
 #   OPENDIVE_PROVIDER  planner          deepseek:deepseek-flash               needs DEEPSEEK_API_KEY
 #   OPENDIVE_DECIDER   decisions        structured:deepseek:deepseek-flash
-#   OPENDIVE_STT       speech to text   mistral:voxtral-mini-transcribe-realtime-3 when MISTRAL_API_KEY is
+#   OPENDIVE_STT       speech to text   mistral:voxtral-mini-transcribe-realtime-3-1 when MISTRAL_API_KEY is
 #                                       set: it listens while you talk; deepseek:asr when DEEPSEEK_API_KEY
 #                                       is: after you pause; else off: no push to talk, the box only
 #   OPENDIVE_TTS       its voice        mistral:voxtral-mini-tts-3-0@gb_jane_neutral when MISTRAL_API_KEY is
@@ -45,7 +45,7 @@ RUN="${TMPDIR:-/tmp}/opendive-talk"
 PROVIDER="${OPENDIVE_PROVIDER:-deepseek:deepseek-flash}"
 DECIDER="${OPENDIVE_DECIDER:-structured:deepseek:deepseek-flash}"
 if [ -n "${OPENDIVE_STT:-}" ]; then STT="$OPENDIVE_STT"
-elif [ -n "${MISTRAL_API_KEY:-}" ]; then STT="mistral:voxtral-mini-transcribe-realtime-3"
+elif [ -n "${MISTRAL_API_KEY:-}" ]; then STT="mistral:voxtral-mini-transcribe-realtime-3-1"
 elif [ -n "${DEEPSEEK_API_KEY:-}" ]; then STT="deepseek:asr"
 else STT="off"; fi
 if [ -n "${OPENDIVE_TTS:-}" ]; then TTS="$OPENDIVE_TTS"

@@ -16,7 +16,7 @@ from freefall.server import Hub
 from freefall.server.session import HEADER
 from test_server import send, socket_dir, until, ws_connection, frame
 
-LIVE = "mistral:voxtral-mini-transcribe-realtime-3"
+LIVE = "mistral:voxtral-mini-transcribe-realtime-3-1"
 CHUNK = b"\x01\x00" * 2400
 
 
@@ -80,7 +80,7 @@ def test_the_words_come_while_talking_and_the_model_says_when_it_is_over(monkeyp
 
     text, seen = asyncio.run(run())
     assert text == "Show me the address bar." and seen == ["Show", "Show me the", text]
-    assert service.path == "/v1/audio/transcriptions/realtime?model=voxtral-mini-transcribe-realtime-3"
+    assert service.path == "/v1/audio/transcriptions/realtime?model=voxtral-mini-transcribe-realtime-3-1"
     assert service.headers["authorization"] == "Bearer mk-test"
     first, second = service.got[:2]
     assert first["type"] == "session.update" and first["session"]["audio_format"] == {"encoding": "pcm_s16le", "sample_rate": 24000}
