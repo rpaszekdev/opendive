@@ -1,0 +1,5 @@
+{
+  "nodeModulesDir": "none",
+  "imports": { "stripe": "npm:stripe@22.6.2" },
+  "tasks": { "test": "deno test -A", "dev": "deno run -A dev.ts" }
+}
