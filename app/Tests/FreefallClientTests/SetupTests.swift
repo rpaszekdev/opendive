@@ -32,6 +32,10 @@ import Testing
         #expect(try FileManager.default.contentsOfDirectory(atPath: file.deletingLastPathComponent().path) == ["env"])
     }
 
+    @Test func setupOffersNoKeyThatCannotBeHad() {
+        #expect(PlusServer.getKey.host == (PlusServer.open ? "opendive.sh" : "platform.deepseek.com"))
+    }
+
     @Test func aKeyNeverGoesOutInTheClear() {
         #expect(PlusServer("http://example.com/api") == nil && PlusServer(nil) == nil && PlusServer("") == nil)
         #expect(PlusServer("https://opendive.sh/api") != nil && PlusServer("http://localhost:8790/x") != nil)

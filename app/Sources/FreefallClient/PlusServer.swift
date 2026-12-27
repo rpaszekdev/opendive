@@ -4,6 +4,9 @@ import Foundation
 /// The key server and the env file, for setup and the box.
 public struct PlusServer: Sendable {
     public static let account = URL(string: "https://opendive.sh/account/")!
+    /// False until that page is up: setup then asks for your own DeepSeek key. An OpenDive key still works.
+    public static let open = false
+    public static let getKey = open ? account : URL(string: "https://platform.deepseek.com/api_keys")!
     let url: URL
 
     /// https, or this Mac.

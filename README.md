@@ -5,36 +5,62 @@
   <img src="https://img.shields.io/badge/macOS-14%2B-black?logo=apple" alt="macOS 14 or later">
 </p>
 
-**OpenDive is a free, open-source (MIT) voice and screen agent for macOS, and an alternative to OpenAI Skydive.** Hold ⌃Space and talk, or type. It sees your screen and clicks, types and scrolls for you, and Guide mode draws arrows and circles on screen to show you how instead. It works with any model, including local ones through Ollama or LM Studio, so you pay only your model provider, or nothing with a local model.
+**OpenDive is a free, open-source (MIT) voice and screen agent for macOS, and an alternative to OpenAI Skydive.** Press ⌃Space and talk, or type. It sees your screen, clicks, types and scrolls for you, and draws on the screen while it explains.
 
-**[Website](https://opendive.sh)** · **[Download](https://opendive.sh/download/)** · **[Compare](https://opendive.sh/compare/)** · **[Guides](./guides/)**
+https://github.com/user-attachments/assets/5e454f0d-ed61-455d-9431-91370053df27
 
-## Try it in 60 seconds
+*It points at what is on the screen, and draws what is not. Real answers from DeepSeek and Mistral's voice, rendered with the app's own drawing code on two sample pages, because the overlay stays out of screen recordings.*
 
-You need macOS 14 or later, the Command Line Tools (`xcode-select --install`, no Xcode) and Python 3.11+ or [uv](https://docs.astral.sh/uv/).
+**[Website](https://opendive.sh)** · **[Compare](https://opendive.sh/compare/)** · **[Guides](./guides/)**
 
-> The app and CLI are still named Freefall while the rename lands.
+## Set it up
+
+You need macOS 14 or later, the Command Line Tools (`xcode-select --install`, no Xcode), Python 3.11+ or [uv](https://docs.astral.sh/uv/), and a [DeepSeek API key](https://platform.deepseek.com/api_keys).
 
 ```bash
 git clone https://github.com/rpaszekdev/opendive && cd opendive
-make app                      # Python brain in .venv + Freefall.app, one command
-open app/build/Freefall.app
+make talk
 ```
 
-The app starts its own brain. Onboarding asks for three permissions, lets you pick a model and paste its key (saved in your login Keychain), says plainly what it will send and to whom (see [What leaves your computer](#what-leaves-your-computer)), then runs a **dry run**: it plans steps on your real screen, shows where it would act, and clicks nothing. No key yet? Pick **Demo**, a scripted model with no key and no network.
+The first run builds the app and opens a setup window with four steps:
 
-Terminal only, no app:
+1. **Key.** Paste your DeepSeek key. It is kept in `~/.config/opendive/env`, readable only by you.
+2. **What it sees.** What leaves your Mac, and who gets it.
+3. **Permissions.** Screen Recording, Accessibility, Input Monitoring and Microphone.
+4. **Start.**
+
+<p align="center">
+  <img src="assets/opendive-setup.png" width="720" alt="The four setup steps. Connect OpenDive: paste your DeepSeek key. What it sees: your screen and your voice go to DeepSeek, straight from this Mac. Let it help: four macOS permissions. Say what you need: Control and Space opens the box in any app.">
+</p>
+
+Then press **⌃Space** in any app and speak or type:
+
+| Say | It |
+|---|---|
+| "Draw me the water cycle and explain it" | draws on your screen, step by step, while it talks |
+| "How does this work? Show me." | circles and names each part as it explains it |
+| "Where do I make this bold?" | points at the button |
+| "Open Notes and write a shopping list" | does it |
+
+It sends when you pause. What it drew goes away by itself about five seconds after the last word. **Esc twice** stops everything. To quit: ⌃Space, then ⌘Q, or `make stop`.
+
+**A better voice (optional).** Without this, OpenDive speaks with the Mac's own voice and hears you after you pause. With a [Mistral key](https://console.mistral.ai) it speaks with Mistral's voice and follows you while you talk. Add the key, then run `make talk` again:
 
 ```bash
-make demo                     # scripted dry run, no key needed
-make doctor                   # what is missing, and how to fix it, in plain words
+read -rs "k?Mistral key: " && (umask 077; echo "export MISTRAL_API_KEY='$k'" >> ~/.config/opendive/env) && unset k
 ```
+
+**Another model (optional).** Set `OPENDIVE_PROVIDER` and `OPENDIVE_DECIDER` to any string from [Models](#models), in that same file. OpenDive is tuned on `deepseek:deepseek-flash`.
+
+If something is wrong: `make doctor` says what is missing, `app/scripts/talk.sh log` shows what it is doing, and `app/scripts/talk.sh setup` opens the setup window again. After a `git pull`, run `app/scripts/talk.sh build`.
+
+> The engine and its command line are still named Freefall. The older menu-bar app, Freefall.app, is in here too: see [The macOS app](#the-macos-app).
 
 ## What it does
 
-- **Talk or type.** Hold ⌃Space in any app, speak, let go. Or type in the menu-bar popover. Replies are spoken on your Mac with no key and no network; ⌃Space or Esc stops them.
+- **Talks and draws.** It says a sentence, shows what that sentence is about, and only then goes on to the next: rings and notes on what is there, or a drawing of what is not.
 - **Sees the screen and acts.** It clicks, types, scrolls, drags and opens apps, inside the app it works on while your pointer stays put (Background), or with your real mouse and keyboard (Drive).
-- **Shows you how.** In Guide mode it answers "how do I...?" out loud, flies its on-screen companion to the right spot, and circles, highlights or draws an arrow. It never clicks or types in this mode.
+- **Has a cursor of its own.** The yellow one is OpenDive's. It comes when there is something to do or show, and leaves you alone in between.
 
 ## How it works
 
@@ -91,7 +117,7 @@ In every mode, **Esc twice** within one second stops everything. Actions that ne
 
 ## The macOS app
 
-A menu-bar app in `app/` (Swift, macOS 14 or later) that captures the screen, streams it with your voice to the brain, and runs the brain's commands. The Command Line Tools build it; Xcode is not needed.
+`make talk` starts OpenDive itself. This section is about Freefall.app, the menu-bar app it grew from, also in `app/` (Swift, macOS 14 or later). It captures the screen, streams it with your voice to the brain, and runs the brain's commands. The Command Line Tools build it; Xcode is not needed.
 
 ```bash
 make app                             # .venv brain + app/build/Freefall.app, ad-hoc signed
@@ -270,6 +296,8 @@ While it runs, OpenDive streams your screen to the model you pick, like other sc
 | Who gets it | What | How often |
 |---|---|---|
 | Your model (OpenRouter, OpenAI, Anthropic, Google) | Newest frame, task, accessibility text | Once per planning turn |
+| DeepSeek (what `make talk` uses) | Newest frame, task, accessibility text; your speech, unless Mistral hears it | Once per planning turn; while the box is open |
+| Mistral, if its key is set | Your speech, and the sentences it reads out | While the box is open; per sentence |
 | Live model (Google by default, or OpenAI) | Voice and screen | While Live is on: about 1 frame a second while you talk |
 | OpenAI, if its key is saved | Push-to-talk audio; the action and frame for the safety check | Per push to talk; per click or typed text |
 
@@ -282,7 +310,7 @@ A local model keeps it all on your Mac. Settings > Privacy switches between the 
 - **Esc twice stops everything.** Held keys are released. `--live` refuses to start if it cannot listen for this.
 - **Your input wins.** In the CLI and in Drive and Dry-run, moving the mouse or typing stops the agent. In Background you keep working in other apps. With a gamepad, head pointer or other assistive pointer, set Settings > Safety > Pointer tolerance to Assistive: drift no longer counts as taking over, while a deliberate move, click or key still does.
 - **Passwords stay out.** Password and secure field values are never read or sent.
-- **No telemetry.** Timing logs stay on your machine under `runs/`. Frames go only to the providers you choose. With an OpenDive key (free requests or Plus) they pass through opendive.sh to DeepSeek and are not stored there.
+- **No telemetry.** Timing logs stay on your machine under `runs/`. Frames go only to the providers you choose.
 - **MCP stays local.** HTTP binds to `127.0.0.1` and requires a bearer token. Anyone with the token can use the brain and see screen images.
 
 Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
@@ -298,10 +326,10 @@ Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 | Who can get it | Anyone with a Mac | Pro outside the EEA, UK and Switzerland; Business Premium everywhere | Anyone with a Mac |
 | Talk and type | Yes | Yes | Yes |
 | Clicks and types for you | Yes | Yes | Yes |
-| Draws on screen to show you | Yes (Guide mode) | Yes | Yes (Guide mode) |
+| Draws on screen to show you | Yes: rings, notes, and drawings it explains while it draws | Yes | Yes (Guide mode) |
 | Your data | Goes only to the model you pick; a local model keeps it on your Mac; no telemetry | Screen, video and mic audio not stored; transcripts, summaries and action records may be kept if a safety check flags something | Same as OpenDive |
 
-OpenDive is a fork of Freefall and today runs the same engine. Skydive details from [openai.com](https://openai.com/index/meet-skydive/), December 2026.
+OpenDive is a fork of Freefall and builds on its engine. Skydive details from [openai.com](https://openai.com/index/meet-skydive/), December 2026.
 
 ## FAQ
 
@@ -309,15 +337,15 @@ OpenDive is a fork of Freefall and today runs the same engine. Skydive details f
 
 **Is it an OpenAI Skydive alternative?** It does the same kind of job (voice, live screen, clicks and on-screen drawing) but it is open source, works with any model, and needs no ChatGPT plan. See [the comparison](#opendive-vs-openai-skydive-vs-freefall).
 
-**Do I need an API key?** Not to try it: the Demo model runs offline, and a local model through Ollama needs no key. For real work, one OpenRouter key gives you most models; OpenAI, Anthropic and Gemini keys work directly.
+**Do I need an API key?** For `make talk`, a DeepSeek key. `make demo` is a scripted dry run in the terminal with no key and no network. With [another model](#models) you use that provider's key, and a local model through Ollama needs none.
 
-**Where do my keys go?** The app keeps them in your login Keychain and passes the ones the brain needs to the brain it starts, as environment variables of that one process. A brain you start yourself, and the CLI, read your environment. Keys are never written to files or logs, and provider errors that echo a key back are scrubbed.
+**Where do my keys go?** `make talk` reads them from `~/.config/opendive/env` on your Mac, a file only you can read. Freefall.app keeps them in your login Keychain and passes the ones the brain needs to the brain it starts, as environment variables of that one process. A brain you start yourself, and the CLI, read your environment. Keys are never written to logs, and provider errors that echo a key back are scrubbed.
 
 **Will it take over my mouse?** Only in Drive mode, which you have to allow in Settings. Dry-run posts nothing, and Background acts while your pointer stays put. Esc twice stops everything.
 
-**Is there a download?** Signed and notarized builds are on the roadmap. Until then, `make app` builds the app from source; Xcode is not needed.
+**Is there a download?** Signed and notarized builds are on the roadmap. Until then, `make talk` builds the app from source; Xcode is not needed.
 
-**The app says it cannot find its brain.** Run `make app` in your OpenDive clone (it records where the brain lives), then click Retry. `make doctor` explains anything else that is missing.
+**Freefall.app says it cannot find its brain.** Run `make app` in your OpenDive clone (it records where the brain lives), then click Retry. `make doctor` explains anything else that is missing.
 
 **Windows or Linux?** Not yet; OpenDive needs macOS 14 or later. Experimental Windows and Linux clients live in [`clients/`](clients/) for contributors and are not ready to use.
 

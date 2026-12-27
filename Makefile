@@ -2,9 +2,11 @@
 PY := .venv/bin/python
 CLI := $(PY) -m freefall.cli
 
-.PHONY: app app-debug app-stable brain-only open brain doctor demo test test-python test-swift clean help
+.PHONY: talk stop app app-debug app-stable brain-only open brain doctor demo test test-python test-swift clean help
 
 help:
+	@echo "make talk        start OpenDive (the first time: builds it and opens its setup window)"
+	@echo "make stop        stop OpenDive"
 	@echo "make app         Python brain + Freefall.app in one go (scripts/install.sh)"
 	@echo "make app-debug   same, with a faster debug build of the app"
 	@echo "make app-stable  same, signed with a local identity so rebuilds keep macOS permissions"
@@ -15,6 +17,12 @@ help:
 	@echo "make test        Python tests and Swift tests"
 	@echo "make test-all    brain, macOS, Windows and Linux clients, protocol (clients/MONOREPO.md)"
 	@echo "make clean       remove .venv and build output"
+
+talk: $(PY)
+	app/scripts/talk.sh
+
+stop:
+	app/scripts/talk.sh stop
 
 app:
 	scripts/install.sh

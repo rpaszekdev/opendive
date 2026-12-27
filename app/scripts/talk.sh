@@ -5,6 +5,7 @@
 #                                      (with a speech model it also listens: speak, then pause)
 #   scripts/talk.sh stop               stop both
 #   scripts/talk.sh log                follow what the client and the brain say
+#   scripts/talk.sh build              build the app again, after a change or a git pull
 #   scripts/talk.sh setup              the first window: key, what it sees, permissions (also opens when there is no key)
 #
 # Models come from the environment:
@@ -59,6 +60,10 @@ stop() {
 }
 
 make_app() {
+  swift --version 2>/dev/null | grep -Eq "Swift version ([6-9]|[1-9][0-9])" || {
+    echo "OpenDive needs Swift 6 or later: install or update the Command Line Tools (xcode-select --install, or System Settings > General > Software Update)" >&2
+    exit 1
+  }
   swift build -c release --product freefall-client
   # Built beside it and moved into place, so a step that fails never leaves half an app that looks finished.
   rm -rf "$APP.new"
@@ -87,6 +92,7 @@ setup() {
 
 case "${1:-}" in
 setup) setup; exit 0 ;;
+build) make_app; echo "built $APP"; exit 0 ;;
 stop) stop; echo "stopped"; exit 0 ;;
 log) exec tail -n 40 -f "$RUN/client.log" "$RUN/brain.log" ;;
 esac

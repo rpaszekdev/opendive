@@ -51,7 +51,7 @@ public final class SetupModel: ObservableObject {
     public func connect() async {
         guard keyState != .checking else { return }
         guard let key = OpenDiveKey(pasted) else {
-            keyState = .bad("That is not a whole key. OpenDive keys start with od_, DeepSeek keys with sk-.")
+            keyState = .bad("That is not a whole key. " + (PlusServer.open ? "OpenDive keys start with od_, DeepSeek keys with sk-." : "DeepSeek keys start with sk-."))
             return
         }
         var says = "Your own DeepSeek key. No limit from us."
@@ -142,8 +142,9 @@ public struct SetupView: View {
     // MARK: pages
 
     @ViewBuilder var key: some View {
-        text("Paste your key. No key yet? You get one with 20 free requests, without a card.").padding(.bottom, 18)
-        SecureField("", text: $model.pasted, prompt: Text("od_… or your own DeepSeek key").foregroundColor(P.siteMuted))
+        text(PlusServer.open ? "Paste your key. No key yet? You get one with 20 free requests, without a card."
+             : "Paste your DeepSeek key. No key yet? Make one on their site; you pay DeepSeek for what you use.").padding(.bottom, 18)
+        SecureField("", text: $model.pasted, prompt: Text(PlusServer.open ? "od_… or your own DeepSeek key" : "sk-…").foregroundColor(P.siteMuted))
             .textFieldStyle(.plain).font(.system(size: 14)).foregroundStyle(P.night)
             .padding(.horizontal, 14).frame(height: 44)
             .background(RoundedRectangle(cornerRadius: 12).fill(.white))
@@ -247,7 +248,7 @@ public struct SetupView: View {
         switch model.page {
         case .key:
             if needsKey {
-                Button("Get a free key") { model.actions.open(PlusServer.account) }.buttonStyle(PaperButton())
+                Button(PlusServer.open ? "Get a free key" : "Get a key") { model.actions.open(PlusServer.getKey) }.buttonStyle(PaperButton())
             }
             Button(model.keyState == .checking ? "Checking…" : "Continue") { go() }.buttonStyle(SunnyButton())
                 .disabled(model.pasted.isEmpty || model.keyState == .checking).keyboardShortcut(.defaultAction)
