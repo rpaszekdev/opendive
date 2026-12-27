@@ -46,7 +46,7 @@ By default it looks when you talk. Live mode (preview) keeps one realtime model 
 
 ## Is there a free AI that sees my screen?
 
-OpenDive costs nothing: the code is MIT and there is no subscription. You pay only the model provider you choose, and a local model through Ollama or LM Studio costs nothing in model fees. It also works with a ChatGPT plan through the Codex CLI, with no API key. See the privacy guide for exactly what each provider receives.
+The OpenDive app costs nothing: the code is MIT. With your own key you pay only the model provider you choose, and a local model through Ollama or LM Studio costs nothing in model fees. It also works with a ChatGPT plan through the Codex CLI, with no API key. Without a key of your own, [Plus](/pricing/) is $3.99 a month. See the privacy guide for exactly what each provider receives.
 
 ## Can I just talk to it?
 

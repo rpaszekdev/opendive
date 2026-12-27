@@ -1,6 +1,6 @@
 ---
 /**
- * PostHog web analytics (visitors, pageviews, referrers), cookieless: nothing is stored in the
+ * PostHog web analytics (visitors, pageviews, referrers, and the named events of scripts/track.ts), cookieless: nothing is stored in the
  * browser, so the site needs no consent banner. The project also has cookieless tracking on.
  * Env: PUBLIC_POSTHOG_KEY (project token, public by design), PUBLIC_POSTHOG_HOST (EU ingest host).
  */
@@ -16,4 +16,7 @@ const snippet = `addEventListener('load',function(){(window.requestIdleCallback|
 posthog.init(${JSON.stringify(key)},{api_host:${JSON.stringify(host)},defaults:'2026-08-30',cookieless_mode:'always',capture_performance:false,disable_session_recording:true,disable_surveys:true});})});`;
 ---
 
+<script>
+  import '../../scripts/track';
+</script>
 {key ? <script is:inline set:html={snippet} /> : import.meta.env.DEV && <script is:inline set:html={`throw new Error(${JSON.stringify(missing)})`} />}

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 from typing import Any, AsyncIterator
 
@@ -11,7 +12,12 @@ from ..config import _is_loopback
 from ..redact import redact
 from .base import ProviderError, StreamTiming
 
-DEFAULT_TIMEOUT = httpx.Timeout(connect=10.0, read=60.0, write=30.0, pool=10.0)
+# A connection is up in under 0.1 s or, on a bad moment of the network, not at all: try again soon instead
+# of waiting 10 s for one that will not come.
+DEFAULT_TIMEOUT = httpx.Timeout(connect=3.0, read=60.0, write=30.0, pool=10.0)
+CONNECT_TRIES = 4
+# httpx drops an idle connection after 5 s, about the time between two turns: each then paid for DNS and TLS again.
+KEEP_WARM = httpx.Limits(max_connections=100, max_keepalive_connections=20, keepalive_expiry=90.0)
 USER_AGENT = "freefall/0.1"
 
 # base URL -> (event loop, pooled client). An httpx.AsyncClient belongs to
@@ -35,6 +41,7 @@ def client(base_url: str = "") -> httpx.AsyncClient:
         # Match doctor: a local model should not require NO_PROXY to be reachable.
         c = httpx.AsyncClient(
             timeout=DEFAULT_TIMEOUT,
+            limits=KEEP_WARM,
             headers={"user-agent": USER_AGENT},
             trust_env=not _is_loopback(httpx.URL(base_url).host),
         )
@@ -42,6 +49,18 @@ def client(base_url: str = "") -> httpx.AsyncClient:
     else:
         c = entry[1]
     return c
+
+
+async def send(c: httpx.AsyncClient, request: httpx.Request, *, stream: bool = False) -> httpx.Response:
+    """Send, and connect again when the connection did not come up: nothing had reached the server yet."""
+    for left in range(CONNECT_TRIES - 1, -1, -1):
+        try:
+            return await c.send(request, stream=stream)
+        except (httpx.ConnectTimeout, httpx.ConnectError):
+            if not left:
+                raise
+            await asyncio.sleep(0.1)
+    raise AssertionError("unreachable")
 
 
 async def aclose_all() -> None:
@@ -98,7 +117,8 @@ async def sse_json(
 ) -> AsyncIterator[dict[str, Any]]:
     """POST `payload` and yield each SSE `data:` JSON object as it arrives."""
     c = client(base_url or _origin(url))
-    async with c.stream("POST", url, headers=headers, json=payload) as resp:
+    resp = await send(c, c.build_request("POST", url, headers=headers, json=payload), stream=True)
+    async with contextlib.aclosing(resp):
         if timing:
             timing.mark_headers()
         if resp.status_code >= 400:
@@ -132,7 +152,7 @@ async def post_json(
     url: str, *, headers: dict[str, str], payload: dict[str, Any], base_url: str = "", timeout: float | None = None
 ) -> dict[str, Any]:
     c = client(base_url or _origin(url))
-    resp = await c.post(url, headers=headers, json=payload, timeout=timeout or DEFAULT_TIMEOUT)
+    resp = await send(c, c.build_request("POST", url, headers=headers, json=payload, timeout=timeout or DEFAULT_TIMEOUT))
     if resp.status_code >= 400:
         raise ProviderError(f"HTTP {resp.status_code} from {httpx.URL(url).host}: {_safe_error_text(resp.content)}")
     return resp.json()

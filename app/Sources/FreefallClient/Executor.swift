@@ -131,8 +131,19 @@ public final class Executor {
 
     /// The frontmost app's pid: where drive-mode key events land.
     public var frontmostPID: () -> pid_t? = { Apps.frontmost?.processIdentifier }
+    /// The app whose window is under a point, OpenDive's own left out. Replaceable in tests.
+    public lazy var windowOwner: (CGPoint) -> pid_t? = { [unowned self] in Apps.pidAt($0, excluding: [self.ownPID]) }
+    /// Puts the pointer back after a real click. Replaceable in tests.
+    public var restorePointer: (CGPoint) -> Void = {
+        CGWarpMouseCursorPosition($0)
+        CGAssociateMouseAndMouseCursorPosition(1)  // or macOS ignores the mouse for a quarter second
+    }
     /// How long drive mode waits for the target to come forward after a click.
     public var frontmostWait: Double = 0.5
+    /// Background mode without a target app: a click, drag or scroll that has no accessibility action is a
+    /// real one, and the pointer goes back where it was. Chromium drops mouse events posted to its process
+    /// and offers no press action for web content, so nothing else reaches a web page.
+    public var realClicks = false
     /// How long `axType` polls `AXValue` after an AX write returns success, so
     /// asynchronous AX trees (Chromium/Electron `contenteditable`) settle before
     /// falling back to key events (which would otherwise insert a duplicate copy).
@@ -319,6 +330,10 @@ public final class Executor {
             break
         }
 
+        if realClicks, targetApp == nil, planned.contains(where: { $0.kind == .mouseDown || $0.kind == .scroll }) {
+            return realClick(pid: pid, planned: planned, cursor: cursor)
+        }
+
         // Fallback: events to the process; the real pointer stays put.
         let t = clock.now()
         do {
@@ -329,6 +344,34 @@ public final class Executor {
         var observed: [String: String] = ["pid": String(pid)]
         if let f = app.focused { observed.merge(f.summary.mapValues { $0 }, uniquingKeysWith: { a, _ in a }) }
         return ExecOutcome(ok: true, via: planned.isEmpty ? "noop" : "pid-events", postedAt: t, observed: observed, planned: planned, cursor: cursor)
+    }
+
+    /// Between the events of a real click, so the app sees a press and not an instant.
+    static let clickStepMicros: useconds_t = 15_000
+
+    /// A click, drag or scroll with the real pointer, which then goes back. Every point must be on a window
+    /// of `pid` and off OpenDive's own controls: it must never answer its own confirmation.
+    func realClick(pid: pid_t, planned: [OSEvent], cursor: CGPoint?) -> ExecOutcome {
+        func fail(_ why: String) -> ExecOutcome { ExecOutcome(ok: false, error: why, via: "none", planned: planned, cursor: cursor) }
+        let points = planned.compactMap { e in e.x.flatMap { x in e.y.map { CGPoint(x: x, y: $0) } } }
+        if frontmostPID() != pid {
+            AXNode.application(pid: pid).set(kAXFrontmostAttribute, kCFBooleanTrue)
+            guard waitFrontmost(pid) else { return fail("off_target_app") }
+        }
+        let own = OwnWindows.snapshot().takingClicks
+        guard points.allSatisfy({ p in !own.contains { $0.contains(p) } && windowOwner(p) == pid }) else { return fail("off_target_window") }
+        let before = pointerLocation()
+        let t = clock.now()
+        do {
+            for e in planned {
+                try postAll([e], to: .system)
+                usleep(Self.clickStepMicros)
+            }
+        } catch {
+            return fail("\(error)")
+        }
+        if held.button == nil { restorePointer(CGPoint(x: before.x, y: before.y)) }
+        return ExecOutcome(ok: true, via: "real-click", postedAt: t, observed: ["pid": String(pid)], planned: planned, cursor: cursor)
     }
 
     /// Press a button-like element, or focus a text element.
@@ -565,8 +608,9 @@ public final class Executor {
 
     // MARK: element commands (press #N, type #N "...", focus #N)
 
-    /// Act on an element of an `ax.elements` table. Refuses an element that
-    /// is not in the target app (`off_target_element`) and one whose role,
+    /// Act on an element of an `ax.elements` table. With a target app, refuses
+    /// an element of any other (`off_target_element`); without one, the command
+    /// stays with the process the table was read from. Refuses one whose role,
     /// name or frame changed since the table was sent (`stale_target`).
     /// Dry-run only re-reads it. Otherwise the AX action comes first; when the
     /// element has none, the command falls back to a click or typed keys at
@@ -576,8 +620,14 @@ public final class Executor {
             ExecOutcome(ok: false, error: why, via: "none", observed: detail.map { ["detail": $0] } ?? [:])
         }
         if mode == .guide && !cmd.isGuideSafe { return fail(Self.guideRefusal) }
-        guard let name = targetApp, let pid = Apps.find(name)?.processIdentifier else { return fail("no_target_app") }
-        guard expected.pid == pid, node.pid == pid else { return fail("off_target_element") }
+        let pid: pid_t
+        if let name = targetApp {
+            guard let p = Apps.find(name)?.processIdentifier else { return fail("no_target_app") }
+            pid = p
+        } else {
+            pid = expected.pid
+        }
+        guard expected.pid == pid, node.pid == pid, pid != ownPID else { return fail("off_target_element") }
         let now = ElementReader.snapshot(node)
         if let why = ElementCheck.changed(expected, now) { return fail("stale_target", why) }
         guard let now else { return fail("stale_target", "element gone") }
@@ -597,6 +647,7 @@ public final class Executor {
             return fail("target_changed")
         }
         lastPID = pid
+        if targetApp == nil { opened = nil }  // typed keys go to this app, not to one opened earlier
         let app = AXNode.application(pid: pid)
         let t = clock.now()
 
@@ -610,6 +661,8 @@ public final class Executor {
             guard let p = center, let m = mapping, let shot = m.toShot(Double(p.x), Double(p.y)) else {
                 return fail("no_frame_mapping")
             }
+            // Without a target app nothing else keeps the click off another app's window on top.
+            if targetApp == nil, windowOwner(p) != pid { return fail("off_target_element", "covered by another app") }
             switch c {
             case .click: return execute(.click(x: shot.x, y: shot.y, button: .left, count: 1), mapping: m)
             default: return execute(c, mapping: m)

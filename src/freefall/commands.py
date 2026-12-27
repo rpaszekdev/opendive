@@ -22,6 +22,8 @@ One command per line; a line is executed as soon as its newline arrives.
                                                      that text, or none does)
     point X Y ["label"] | point #N ["label"]        (Guide: show, never act)
     circle X Y R    arrow X1 Y1 X2 Y2    highlight X Y W H    clear
+    draw X1 Y1 X2 Y2 ...   draw curve X1 Y1 X2 Y2 ...   draw oval X Y RX RY
+    draw arrow X1 Y1 X2 Y2   draw text X Y "words"
                                                     (ink on the overlay; an
                                                      `ink ` prefix is accepted)
 
@@ -40,7 +42,9 @@ from typing import Any, Union
 
 from .act.keys import MODIFIERS, normalize_key, parse_combo
 
-INK_VERBS = {"circle", "arrow", "highlight", "clear"}
+INK_VERBS = {"circle", "arrow", "highlight", "clear", "draw"}
+MAX_DRAW_POINTS = 80
+DRAW_KINDS = {"curve", "oval", "arrow", "text"}  # and plain `draw X1 Y1 ...`: straight lines
 VERBS = {
     "move", "click", "double", "drag", "scroll", "type", "press", "hold", "release",
     "wait", "inspect", "say", "done", "task", "note", "point", "focus", "open", "ink", "expect",
@@ -68,7 +72,7 @@ SHOW_VERBS = {"point_at", "el_point"} | INK_VERBS
 # Element-id lines the client resolves in its table (acting or not).
 ELEMENT_REF_VERBS = ELEMENT_VERBS | {"el_point"}
 # Lines with screenshot coordinates (grid conversion, stale checks).
-COORD_VERBS = POINTER | {"point_at", "circle", "arrow", "highlight"}
+COORD_VERBS = POINTER | {"point_at", "circle", "arrow", "highlight", "draw"}
 # Everything Guide mode lets through. Anything else (including `open`) is
 # refused in code (brain and client), so a verb added later is refused until
 # it is listed here.
@@ -377,6 +381,8 @@ def _ink_line(verb: str, verb_word: str, rest: str, raw: str, index: int, in_bou
     if verb == "clear":
         return Command("clear", {}, raw, index) if not rest else None
     tokens = [t for t in re.split(r"[\s,]+", rest) if t]
+    if verb == "draw":
+        return _draw_line(rest, tokens, raw, index, bad)
     if not tokens or not re.match(_NUM, tokens[0]):
         return None
     n = {"circle": 3, "arrow": 4, "highlight": 4}[verb]
@@ -401,6 +407,33 @@ def _ink_line(verb: str, verb_word: str, rest: str, raw: str, index: int, in_bou
     if v[2] <= 0 or v[3] <= 0:
         return bad("highlight needs positive W H")
     return Command("highlight", {"x": v[0], "y": v[1], "w": v[2], "h": v[3]}, raw, index)
+
+
+def _draw_line(rest: str, tokens: list[str], raw: str, index: int, bad) -> Parsed | None:
+    """One stroke of a drawing: `draw X1 Y1 X2 Y2 ...` straight from point to point, `draw curve ...` smooth
+    through them, `draw oval X Y RX RY`, `draw arrow X1 Y1 X2 Y2`, `draw text X Y "words"`. "Draw a house" is
+    prose. A stroke may run off the screen: the client keeps the pen on it."""
+    kind = tokens[0].lower() if tokens and tokens[0].lower() in DRAW_KINDS else "line"
+    numbers = tokens if kind == "line" else tokens[1:]
+    if not numbers or not re.match(_NUM, numbers[0]):
+        return None
+    if kind == "text":
+        m = re.match(rf"text[\s,]+({_NUM})[\s,]+({_NUM})[\s,]+(\S.*)$", rest, re.I | re.S)
+        at = _nums([m.group(1), m.group(2)], 2) if m else None
+        text = _label(m.group(3)) if m else None
+        if at is None or not text:
+            return bad('draw text needs X Y "words"')
+        return Command("draw", {"kind": kind, "x": at[0], "y": at[1], "text": text}, raw, index)
+    v = _nums(numbers, len(numbers))
+    if kind == "oval":
+        if v is None or len(v) != 4 or v[2] <= 0 or v[3] <= 0:
+            return bad("draw oval needs X Y RX RY")
+        return Command("draw", {"kind": kind, "x": v[0], "y": v[1], "rx": v[2], "ry": v[3]}, raw, index)
+    if kind == "arrow" and (v is None or len(v) != 4 or v[:2] == v[2:]):
+        return bad("draw arrow needs X1 Y1 X2 Y2")
+    if v is None or len(v) % 2 or not 2 <= len(v) // 2 <= MAX_DRAW_POINTS:
+        return bad(f"draw needs X Y pairs: 2 to {MAX_DRAW_POINTS} points")
+    return Command("draw", {"kind": kind, "points": list(zip(v[::2], v[1::2]))}, raw, index)
 
 
 def parse_line(line: str, *, width: int | None = None, height: int | None = None, index: int = 0,
@@ -442,7 +475,7 @@ def parse_line(line: str, *, width: int | None = None, height: int | None = None
     if verb == "ink":
         sub = re.match(r"([A-Za-z_]+)\b(.*)$", rest)
         if not sub or sub.group(1).lower() not in INK_VERBS:
-            return None if m.group(1)[0].isupper() else bad("ink needs circle, arrow, highlight or clear")
+            return None if m.group(1)[0].isupper() else bad("ink needs circle, arrow, highlight, draw or clear")
         verb, rest = sub.group(1).lower(), sub.group(2).strip()
 
     if verb == "expect" and rest[:1] not in ("\"", "'") and m.group(1)[0].isupper():
@@ -640,6 +673,12 @@ def format_command(cmd: Command) -> str:
         return f"circle {a['x']} {a['y']} {a['r']}"
     if cmd.verb == "arrow":
         return f"arrow {a['x1']} {a['y1']} {a['x2']} {a['y2']}"
+    if cmd.verb == "draw":
+        if a["kind"] == "oval":
+            return f"draw oval {a['x']} {a['y']} {a['rx']} {a['ry']}"
+        if a["kind"] == "text":
+            return f"draw text {a['x']} {a['y']} {quote(a['text'])}"
+        return " ".join(["draw", *([] if a["kind"] == "line" else [a["kind"]]), *(f"{x} {y}" for x, y in a["points"])])
     return cmd.raw
 
 
@@ -661,6 +700,10 @@ def grid_to_frame(cmd: Command, width: int, height: int) -> Command:
         a["w"], a["h"] = grid_len_to_px(a["w"], width), grid_len_to_px(a["h"], height)
     if cmd.verb == "circle":
         a["r"] = grid_len_to_px(a["r"], round((width + height) / 2))
+    if "points" in a:
+        a["points"] = [(grid_to_px(x, width), grid_to_px(y, height)) for x, y in a["points"]]
+    if "rx" in a:
+        a["rx"], a["ry"] = grid_len_to_px(a["rx"], width), grid_len_to_px(a["ry"], height)
     out = Command(cmd.verb, a, cmd.raw, cmd.index, source=cmd.raw)
     out.raw = format_command(out)
     return out

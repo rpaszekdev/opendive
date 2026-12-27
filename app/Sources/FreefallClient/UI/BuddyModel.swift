@@ -40,7 +40,7 @@ public final class BuddyModel: ObservableObject {
             guard style == .say else { return 1 }
             let typed = min(0.9, 0.022 * Double(text.count))
             let words = Double(text.split(separator: " ").count)
-            let fadeStart = start + typed + 3 + 0.04 * words
+            let fadeStart = start + max(typed + 3 + 0.04 * words, Telling.seconds(text) + 0.6)  // not before it is said
             return time < fadeStart ? 1 : max(0, 1 - (time - fadeStart) / Theme.Duration.slow)
         }
     }
@@ -60,7 +60,7 @@ public final class BuddyModel: ObservableObject {
 
     /// A drawing on the overlay. Shapes: circle (the hand-drawn ring), rect
     /// (inspect), highlight, arrow (from `rect.origin` to `end`), label
-    /// (handwriting next to `rect`), text. Fades out over its last `fade` seconds.
+    /// (a note that fills `rect`), text. Fades out over its last `fade` seconds.
     public struct Ink: Identifiable, Equatable {
         public var id = UUID()
         public var shape: String
@@ -74,8 +74,22 @@ public final class BuddyModel: ObservableObject {
         /// points); nil draws anywhere.
         public var clip: [CGRect]?
         public var fade: Double = 0.8
-        /// When the cursor starts to draw it; nil is drawn whole at once.
+        /// When the cursor starts to draw it; nil is drawn whole at once. `.infinity`: another ring is drawn first.
         public var born: Double?
+        /// A ring: what it is round. A note: the ring it belongs to.
+        var target: CGRect?
+        var about: UUID?
+        /// A stroke of a drawing: the line the pen follows.
+        var line: PenLine?
+        /// Part of a drawing: a stroke, or the words in it.
+        var drawn: Bool { line != nil || shape == "words" }
+        /// How long the pen takes over it.
+        var penSeconds: Double { line?.seconds ?? (shape == "words" ? 0.25 : HandOval.duration) }
+
+        func pen(_ u: Double) -> CGPoint {
+            if let line { return line.pen(u) }
+            return shape == "words" ? CGPoint(x: rect.minX + rect.width * u, y: rect.maxY) : HandOval.pen(in: rect, progress: u)
+        }
 
         public init(shape: String, rect: CGRect, color: Color, until: Double, text: String? = nil, end: CGPoint? = nil,
                     clip: [CGRect]? = nil, fade: Double = 0.8)
@@ -95,15 +109,17 @@ public final class BuddyModel: ObservableObject {
             return max(0, min(1, (until - t) / fade))
         }
 
+        func leaving(at t: Double) -> Bool { until - t <= fade }
+
         /// How much of it is drawn at `t`, 0...1.
         public func progress(at t: Double) -> Double {
             guard let born else { return 1 }
-            return min(max((t - born) / HandOval.duration, 0), 1)
+            return min(max((t - born) / penSeconds, 0), 1)
         }
     }
 
-    /// How long Guide ink and points stay up (seconds), fading at the end.
-    public static let guideInkSeconds = 6.0
+    /// How long arrows, highlights and points stay up (seconds), fading at the end.
+    public static let guideInkSeconds = Showing.seconds
 
     @Published public var state: BuddyState = .idle
     @Published public var labelText: String = ""
@@ -113,9 +129,18 @@ public final class BuddyModel: ObservableObject {
     @Published public var micLevel: Double = 0
     @Published public var ink: [Ink] = []
     @Published public var visible = true
+    /// The microphone is open for a request. The brain also calls its idle state "Listening".
+    public var micOpen = false
     @Published public private(set) var burstStart: Double?
 
     public var followPointer = true
+    /// The cursor is there only while it has something to do or to show; between requests nothing follows the pointer.
+    public var hidesAtRest = false
+    /// 0 (gone) ... 1 (there). Its marks and drawings do not depend on it.
+    @Published public private(set) var presence = 1.0
+    static let lingerSeconds = 0.8
+    var lastBusy = -Double.infinity
+    var asleep = false
     /// Global frame of the visible pill (for click routing), set by the view.
     public var pillRect: CGRect?
     public var onStop: (() -> Void)?
@@ -125,8 +150,11 @@ public final class BuddyModel: ObservableObject {
     /// Whether the cursor squashes when this flight lands: it does for a click, not for pointing.
     var tapOnLanding = true
     var tapAt: Double?
-    /// The ring being drawn: the cursor rides the pen from `start` on.
-    var pen: (box: CGRect, start: Double)?
+    /// The ring or stroke being drawn: the cursor rides the pen from `start` on.
+    var pen: (ink: Ink, start: Double)?
+    /// Rings and strokes waiting for the cursor to finish the one it is drawing.
+    var rings: [UUID] = []
+    var telling = Telling()
     var penScale = 1.0
     var steering = Steering()
     var lace = Lace()
@@ -201,39 +229,82 @@ public final class BuddyModel: ObservableObject {
 
     public func draw(_ i: Ink) {
         var i = i
-        if i.shape == "circle" {
-            i.rect = HandOval.fitted(i.rect)
+        if i.shape == "circle" || i.drawn {
+            if !i.drawn { i.rect = HandOval.fitted(i.rect) }
             // The cursor draws the ring itself when the ring lasts long enough to watch: it flies to where the
             // line starts, then rides the pen. A brief ring (a 0.9 s "found it" mark) is shown whole instead,
             // or it would fade before the pen got round.
-            if i.until - Self.now >= Self.ringWatchSeconds + i.fade {
-                fly(to: HandOval.pen(in: i.rect, progress: 0), tap: false)  // with Reduce Motion it is there at once
-                if !Theme.Motion.reduce {
-                    let start = Self.now + (flight?.duration ?? 0)
-                    i.born = start
-                    pen = (i.rect, start)
+            if i.drawn || i.until - Self.now >= Self.ringWatchSeconds + i.fade {
+                if pen != nil {  // one at a time: it finishes the ring it is on
+                    i.born = .infinity
+                    rings.append(i.id)
+                } else {
+                    i.born = startPen(i)
+                    holdUntil = i.drawn ? Self.handsOff(i, born: i.born) : i.until  // it stays by its ring until the ring goes
                 }
-                holdUntil = i.until  // it stays by its ring until the ring goes
             }
         }
         ink.append(i)
-        if ink.count > 24 { ink.removeFirst(ink.count - 24) }
+        if ink.count > 120 { ink.removeFirst(ink.count - 120) }
     }
 
-    /// The longest the cursor needs to reach a ring and draw it.
-    static let ringWatchSeconds = Theme.Buddy.flightDuration(.greatestFiniteMagnitude) + HandOval.duration
+    /// Send the cursor off to draw a ring or a stroke. When it starts, or nil with Reduce Motion: it is there, and the line too, at once.
+    private func startPen(_ i: Ink, hop: Bool = false) -> Double? {
+        let from = pose.tip, to = i.pen(0)
+        fly(to: to, tap: false)
+        guard !Theme.Motion.reduce else { return nil }
+        if hop { flight?.duration = Drawing.hop(hypot(to.x - from.x, to.y - from.y)) }
+        let start = Self.now + (flight?.duration ?? 0)
+        pen = (i, start)
+        return start
+    }
 
-    /// `clear`, and Esc: every drawing goes at once.
-    public func clearInk() {
-        if !ink.isEmpty { ink.removeAll() }
+    /// After the last stroke the cursor stays a moment, then goes back to the pointer: a drawing stays up on its own.
+    private static func handsOff(_ i: Ink, born: Double?) -> Double { (born ?? now) + i.penSeconds + 0.8 }
+
+    /// The next waiting ring or stroke. All rings and their notes, or the whole drawing, stay until this one has been up as long as they were to be.
+    private func nextRing() {
+        guard !rings.isEmpty else { return }
+        let id = rings.removeFirst()
+        guard let next = ink.first(where: { $0.id == id }) else { return }
+        let born = startPen(next, hop: next.drawn)
+        let until = (born ?? Self.now) + next.penSeconds + (next.drawn ? Drawing.seconds(words: ink.filter { $0.shape == "words" }.count) : Showing.seconds)
+        ink = ink.map { i in
+            guard next.drawn ? i.drawn : (i.target != nil || i.about != nil) else { return i }
+            var i = i
+            if i.id == id || i.about == id { i.born = born }
+            i.until = max(i.until, until)
+            return i
+        }
+        holdUntil = next.drawn ? Self.handsOff(next, born: born) : until
+    }
+
+    /// The cursor goes back to following the pointer.
+    func letGo() {
         holdUntil = nil
         pen = nil
         velocity = .zero  // it starts after the pointer from rest, not with the speed it had before it was held
     }
 
+    /// The longest the cursor needs to reach a ring and draw it.
+    static let ringWatchSeconds = Theme.Buddy.flightDuration(.greatestFiniteMagnitude) + HandOval.duration
+
+    /// Esc, and a new request: every drawing goes at once, and what was still to be told.
+    public func clearInk() {
+        telling = Telling()
+        wipe()
+    }
+
+    /// `clear`: the drawings go, and the explanation goes on.
+    func wipe() {
+        if !ink.isEmpty { ink.removeAll() }
+        rings = []
+        letGo()
+    }
+
     /// While set and in the future, the companion stays where it landed
     /// instead of following the pointer (a Guide point).
-    public private(set) var holdUntil: Double?
+    public internal(set) var holdUntil: Double?
 
     /// Guide: fly to a target and stay there for `hold` seconds. The user's
     /// real pointer never moves: only the overlay does.
@@ -245,6 +316,7 @@ public final class BuddyModel: ObservableObject {
     /// Fly the tip to a global point; `then` runs 50 ms after landing (the
     /// click). `tap` is the squash on landing: yes for a click, no for pointing.
     public func fly(to target: CGPoint, tap: Bool = true, then: (() -> Void)? = nil) {
+        if asleep { wake(by: Displays.pointer) }
         let t = Self.now
         holdUntil = nil
         pen = nil
@@ -269,9 +341,40 @@ public final class BuddyModel: ObservableObject {
 
     // MARK: - Frame step
 
+    /// Whether the cursor has a reason to be on the screen.
+    func busy(at t: Double) -> Bool {
+        if flight != nil || pen != nil || !rings.isEmpty || telling.until != nil || bubble != nil || confirm != nil { return true }
+        if let h = holdUntil, t < h { return true }
+        return state == .paused ? t - lastStateChange < 4 : state != .idle
+    }
+
+    /// It comes back beside the pointer, not where it was last seen.
+    private func wake(by pointer: CGPoint) {
+        asleep = false
+        velocity = .zero
+        lace.clear()
+        steering = Steering()
+        pose.tip = CGPoint(x: pointer.x + Theme.Buddy.restOffset.width, y: pointer.y + Theme.Buddy.restOffset.height)
+    }
+
+    private func advancePresence(now t: Double, dt: Double) {
+        if !hidesAtRest || busy(at: t) { lastBusy = t }
+        let goal = t - lastBusy < Self.lingerSeconds ? 1.0 : 0
+        guard presence != goal else { return }
+        let p = presence + (goal - presence) * (1 - exp(-dt / 0.09))
+        presence = Theme.Motion.reduce || abs(goal - p) < 0.02 ? goal : p
+    }
+
     public func advance(pointer: CGPoint, now t: Double = BuddyModel.now) {
         let dt = lastAdvance == 0 ? 1.0 / 60 : min(0.05, t - lastAdvance)
         lastAdvance = t
+        tellOn(now: t)
+        advancePresence(now: t, dt: dt)
+        if presence == 0, landing.isEmpty, !ink.contains(where: { $0.progress(at: t) < 1 || $0.leaving(at: t) }) {
+            asleep = true  // nothing moves (a finished drawing may be up): publish nothing, so nothing is redrawn
+            return
+        }
+        if asleep { wake(by: pointer) }
         var p = pose
         p.time = t
         // mic level: 40 ms attack, 180 ms release
@@ -292,8 +395,8 @@ public final class BuddyModel: ObservableObject {
                 if tapOnLanding { tapAt = t }
             }
         } else if let job = pen, t >= job.start {
-            let u = (t - job.start) / HandOval.duration
-            p.tip = HandOval.pen(in: job.box, progress: u)
+            let u = (t - job.start) / job.ink.penSeconds
+            p.tip = job.ink.pen(min(u, 1))
             riding = u < 1
             if !riding {
                 pen = nil
@@ -352,6 +455,7 @@ public final class BuddyModel: ObservableObject {
         if let tap = tapAt, t - tap > Tap.duration { tapAt = nil }
         if let b = burstStart, t - b > 0.7 { burstStart = nil }
         pose = p
+        if pen == nil, flight == nil { nextRing() }
     }
 }
 

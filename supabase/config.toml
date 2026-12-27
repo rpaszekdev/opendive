@@ -1,0 +1,17 @@
+project_id = "opendive"
+
+[functions.plus]
+verify_jwt = false  # it checks people, licence keys and Stripe's signature itself
+
+[auth]
+site_url = "https://opendive.sh"
+additional_redirect_urls = ["https://opendive.sh/account/"]
+
+# The first link a person gets is a "confirmation", every later one a "magic link": the same mail to them.
+[auth.email.template.confirmation]
+subject = "Your OpenDive sign-in link"
+content_path = "./supabase/templates/sign-in.html"
+
+[auth.email.template.magic_link]
+subject = "Your OpenDive sign-in link"
+content_path = "./supabase/templates/sign-in.html"

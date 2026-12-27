@@ -2,7 +2,7 @@
 
 Short recipes for OpenDive, the free, open-source voice and screen agent for macOS. Each page answers one question in a few hundred words, with the command or the words to say, and links to the full page on [opendive.sh](https://opendive.sh).
 
-New here? Start with the [README](../README.md): install, modes and safety.
+New here? Start with the [README](../README.md) to set it up, and the [manual](../MANUAL.md) for modes and safety.
 
 > The app and CLI are still named Freefall while the rename lands, so recipes use `Freefall.app` and `freefall`.
 

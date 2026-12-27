@@ -37,7 +37,7 @@ OpenDive does three things: it listens, it looks at your screen, and it either a
 
 ## Is OpenDive free and open source?
 
-Yes. The code is MIT licensed, and the app costs nothing. You pay only the model provider you choose, and a local model through Ollama or LM Studio costs nothing in model fees. There is no OpenDive subscription. The [pricing page](/guides/opendive-pricing/) lists each way to pay.
+Yes. The code is MIT licensed, and the app costs nothing. You pay only the model provider you choose, and a local model through Ollama or LM Studio costs nothing in model fees. A subscription is only for people without a model key: [Plus](/pricing/), $3.99 a month. The [pricing page](/guides/opendive-pricing/) lists each way to pay.
 
 ## Which models does OpenDive use?
 

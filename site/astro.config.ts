@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import sitemap from '@astrojs/sitemap';
 import { defineConfig, fontProviders } from 'astro/config';
-import { SITE_URL } from './src/config';
+import { ACCOUNT_PATH, SITE_URL } from './src/config';
 import { CLUSTER_IDS } from './src/data/clusters';
 import { scanContent } from './src/lib/content-scan';
 import { buildSitemapPlan } from './src/lib/sitemap-plan';
@@ -54,7 +54,7 @@ export default defineConfig({
   integrations: [
     sitemap({
       // Drafts and hubs with nothing published stay out; see src/lib/sitemap-plan.ts.
-      filter: (page) => !sitemapPlan.excluded.has(page),
+      filter: (page) => !sitemapPlan.excluded.has(page) && page !== SITE_URL + ACCOUNT_PATH,
       serialize: (item) => {
         const lastmod = sitemapPlan.lastmod.get(item.url);
         return lastmod ? { ...item, lastmod } : item;

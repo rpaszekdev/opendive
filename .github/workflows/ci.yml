@@ -32,6 +32,8 @@ jobs:
           python3 --version
       - name: One-command install (brain + Freefall.app, debug build)
         run: scripts/install.sh --debug
+      - name: OpenDive.app builds (what `make talk` starts)
+        run: app/scripts/talk.sh build
       - name: Python tests
         run: make test-python
       - name: Swift tests

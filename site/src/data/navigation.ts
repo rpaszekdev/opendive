@@ -1,4 +1,4 @@
-import { DOWNLOAD_PATH, LICENSE_NAME, LICENSE_URL, REPO_URL, UPSTREAM } from '../config';
+import { ACCOUNT_PATH, DOWNLOAD_PATH, LICENSE_NAME, LICENSE_URL, PRICING_PATH, REPO_URL, UPSTREAM } from '../config';
 import { CLUSTERS } from './clusters';
 
 export interface NavLink {
@@ -14,7 +14,7 @@ export interface NavLink {
  */
 export const MAIN_NAV: readonly NavLink[] = [
   { label: 'How it works', href: '/#how' },
-  { label: 'Cursor lab', href: '/#lab' },
+  { label: 'Pricing', href: PRICING_PATH },
   { label: 'Open source', href: '/#open-source' },
   { label: 'FAQ', href: '/#faq' },
   { label: 'Compare', href: '/compare/' },
@@ -31,6 +31,8 @@ export const HUB_LINKS: readonly NavLink[] = CLUSTERS.map((cluster) => ({
 export const FOOTER_LINKS: readonly NavLink[] = [
   ...HUB_LINKS,
   { label: 'Install', href: DOWNLOAD_PATH },
+  { label: 'Pricing', href: PRICING_PATH },
+  { label: 'Account', href: ACCOUNT_PATH },
   { label: 'GitHub', href: REPO_URL, external: true },
   { label: `${LICENSE_NAME} license`, href: LICENSE_URL, external: true },
   { label: `Built on ${UPSTREAM.name}`, href: UPSTREAM.url, external: true },

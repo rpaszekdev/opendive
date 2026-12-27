@@ -6,6 +6,7 @@ public enum EventType {
     public static let sessionCreate = "session.create"
     public static let inputTextAppend = "input.text.append"
     public static let inputAudioEnd = "input.audio.end"
+    public static let inputAudioCancel = "input.audio.cancel"
     public static let commandResults = "computer.command.results"
     public static let inputNack = "computer.input.nack"
     public static let taskActivate = "task.activate"
@@ -31,6 +32,7 @@ public enum EventType {
     public static let confirmRequest = "confirm.request"
     public static let inkDraw = "ink.draw"
     public static let say = "say"
+    public static let voiceFailed = "voice.failed"
     public static let taskUpdated = "task.updated"
     public static let clockReport = "clock.report"
     public static let error = "error"
@@ -126,7 +128,7 @@ public struct SessionCreate: Codable, Equatable, Sendable {
     }
 }
 
-// MARK: - Live mode (README: Live mode)
+// MARK: - Live mode (MANUAL: Live mode)
 
 /// Live backends the app may start. Untested ones (the Qwen Omni stub) and
 /// the offline fake stay reachable from `freefall-client` for development only.
@@ -436,7 +438,11 @@ public struct InkDraw: Codable, Equatable, Sendable {
     }
 }
 
-public struct SayEvent: Codable, Equatable, Sendable { public var text: String }
+public struct SayEvent: Codable, Equatable, Sendable {
+    public var text: String
+    /// The brain speaks this line itself and streams it (media kind 3).
+    public var voiced: Bool?
+}
 
 public struct TaskUpdated: Codable, Equatable, Sendable {
     public var task_id: String

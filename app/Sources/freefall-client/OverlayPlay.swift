@@ -51,7 +51,7 @@ enum OverlayPlay {
         let top = CGDisplayBounds(CGMainDisplayID()).height - stageRect.maxY
         func q(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: stageRect.minX + x, y: top + y) }
         let field = q(130, 152), button = q(316, 152)
-        let ring = HandOval.box(around: CGRect(x: button.x - 36, y: button.y - 13, width: 72, height: 26))
+        let target = CGRect(x: button.x - 36, y: button.y - 13, width: 72, height: 26)
         func later(_ t: Double, _ f: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + t, execute: f) }
         func ink(_ shape: String, _ rect: CGRect, text: String? = nil, end: CGPoint? = nil) {
             m.draw(.init(shape: shape, rect: rect, color: Theme.Palette.marker, until: BuddyModel.now + BuddyModel.guideInkSeconds,
@@ -76,8 +76,7 @@ enum OverlayPlay {
                 }
             },
             Action(id: "Show me") {  // guide: the ring drawn by hand, with its label
-                ink("circle", ring)
-                ink("label", ring, text: "press this")
+                m.show(target, note: "press this")
                 m.say("This is the Search button.")
             },
             Action(id: "Arrow") {

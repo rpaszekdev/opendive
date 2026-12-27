@@ -217,7 +217,7 @@ def _stt_capture(monkeypatch, spec, env=None):
     from freefall.audio import stt as stt_mod
     from freefall.config import Config
 
-    for name in ("OPENAI_API_KEY", "OPENAI_COMPATIBLE_API_KEY", "MISTRAL_API_KEY"):
+    for name in ("OPENAI_API_KEY", "OPENAI_COMPATIBLE_API_KEY", "MISTRAL_API_KEY", "DEEPSEEK_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     for name, value in (env or {}).items():
         monkeypatch.setenv(name, value)
@@ -250,6 +250,13 @@ def test_mistral_stt_sends_only_the_fields_mistral_knows(monkeypatch):
 def test_mistral_stt_needs_a_key(monkeypatch):
     with pytest.raises(RuntimeError, match="no API key"):
         _stt_capture(monkeypatch, "mistral:voxtral-mini-transcribe-3")
+
+
+def test_deepseek_stt_posts_to_its_speech_endpoint(monkeypatch):
+    text, seen = _stt_capture(monkeypatch, "deepseek:asr", {"DEEPSEEK_API_KEY": "d"})
+    assert text == "open notes"
+    assert seen["url"] == "https://api.deepseek.com/v1/tools/asr" and seen["auth"] == "Bearer d"
+    assert b'name="file"' in seen["body"] and b'name="model"' not in seen["body"]
 
 
 def test_openai_compatible_stt_works_without_a_key(monkeypatch):

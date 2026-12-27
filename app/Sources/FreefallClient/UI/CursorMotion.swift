@@ -111,8 +111,12 @@ public enum HandOval {
     /// Point `t` (0...1) of the ring in a box of `w` × `h`.
     public static func point(_ w: CGFloat, _ h: CGFloat, _ t: Double) -> CGPoint {
         let a = t * (2 * .pi + 0.91)
-        let x = Double(w) / 2 + cos(a) * (Double(w) / 2 - 5) + cos(a * 3 + 1) * 1.5
-        let y = Double(h) / 2 + sin(a) * (Double(h) / 2 - 8) - cos(a) * 3 + sin(a * 4 - 0.4) * 0.9 + (t - 0.5) * 5
+        // Round a wide thing (a field, a line of text) an oval would cut through its ends: the wider, the squarer.
+        let square = min(max((Double(w / max(h, 1)) - 1.8) / 2.5, 0), 1) * 2
+        func side(_ v: Double) -> Double { square < 0.01 ? v : tanh(square * v) / tanh(square) }
+        let wobble = min(1, Double(min(w, h)) / 70)  // a small ring stays round
+        let x = Double(w) / 2 + side(cos(a)) * (Double(w) / 2 - 5) + cos(a * 3 + 1) * 1.5 * wobble
+        let y = Double(h) / 2 + side(sin(a)) * (Double(h) / 2 - 8) - cos(a) * 3 + sin(a * 4 - 0.4) * 0.9 * wobble + (t - 0.5) * 5
         return CGPoint(x: x, y: y)
     }
 

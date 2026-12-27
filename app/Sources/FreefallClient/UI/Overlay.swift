@@ -57,10 +57,10 @@ struct OverlayRootView: View {
         ZStack(alignment: .topLeading) {
             Color.clear
             if !model.ink.isEmpty { InkLayer(inks: model.ink, origin: origin, time: pose.time) }
-            if !pose.lace.strokes.isEmpty && model.visible {
-                LaceLayer(lace: pose.lace, origin: origin)
+            if !pose.lace.strokes.isEmpty && model.visible && model.presence > 0 {
+                LaceLayer(lace: pose.lace, origin: origin).opacity(model.presence)
             }
-            if model.visible && onThisScreen {
+            if model.visible && model.presence > 0 && onThisScreen {
                 let side = Theme.Buddy.size, hot = UnitPoint(x: CursorGeometry.tip.x, y: CursorGeometry.tip.y)
                 // Turned and squashed about the hotspot, so the tip stays on its target.
                 BuddyView(state: model.state, micLevel: model.micLevel, time: pose.time, breath: pose.breath,
@@ -68,13 +68,20 @@ struct OverlayRootView: View {
                     .scaleEffect(pose.scale, anchor: hot)
                     .rotationEffect(.radians(pose.tilt), anchor: hot)
                     .position(x: tip.x - Theme.Buddy.tip.x + side / 2 + pose.shake, y: tip.y - Theme.Buddy.tip.y + side / 2)
+                    .opacity(model.presence)
                     .allowsHitTesting(false)
-                if let b = model.bubble {
+                if let b = model.bubble, model.showing {
+                    // Something is being shown: the words go to the foot of the screen, clear of it.
+                    SpeechBubble(bubble: b, time: pose.time, tail: nil)
+                        .frame(width: 620, height: 140, alignment: .bottom)
+                        .position(x: size.width / 2, y: size.height - 96 - 70)
+                        .allowsHitTesting(false)
+                } else if let b = model.bubble {
                     let flip = center.x + 24 + 240 > size.width
                     let w: CGFloat = 264, h: CGFloat = 140
                     // Tail tip sits 16 pt from the body centre (bubble edge 24 pt).
                     let x = flip ? center.x - 16 - w / 2 : center.x + 16 + w / 2
-                    SpeechBubble(bubble: b, time: pose.time, tailOnLeft: !flip)
+                    SpeechBubble(bubble: b, time: pose.time, tail: flip ? .trailing : .leading)
                         .frame(width: w, height: h, alignment: flip ? .trailing : .leading)
                         .position(x: x, y: center.y)
                         .allowsHitTesting(false)
@@ -130,8 +137,9 @@ struct InkLayer: View {
     let time: Double
 
     var body: some View {
-        Canvas { ctx, size in
-            for ink in inks {
+        Canvas { ctx, _ in
+            func written(_ i: BuddyModel.Ink) -> Bool { i.shape == "label" || i.shape == "words" }
+            for ink in inks.filter({ !written($0) }) + inks.filter(written) {  // no line runs through words
                 var c = ctx
                 c.opacity = ink.opacity(at: time)
                 let r = ink.rect.offsetBy(dx: -origin.x, dy: -origin.y)
@@ -145,6 +153,14 @@ struct InkLayer: View {
                     var p = Path()
                     p.addLines(HandOval.stroke(in: r, progress: ink.progress(at: time)))
                     Self.marker(&c, p, Theme.Palette.marker, width: 4.2)
+                case "stroke":
+                    guard let line = ink.line, time >= ink.born ?? 0 else { continue }
+                    var p = Path()
+                    p.addLines(line.drawn(ink.progress(at: time)).map { CGPoint(x: $0.x - origin.x, y: $0.y - origin.y) })
+                    Self.marker(&c, p, ink.color, width: 4.2)
+                case "words":
+                    c.opacity *= ink.progress(at: time)
+                    Self.hand(&c, ink.text ?? "", at: CGPoint(x: r.midX, y: r.midY), anchor: .center)
                 case "highlight":
                     let p = Path(roundedRect: r.insetBy(dx: -3, dy: -3), cornerRadius: 6)
                     c.fill(p, with: .color(ink.color.opacity(0.14)))
@@ -153,7 +169,7 @@ struct InkLayer: View {
                     guard let e = ink.end else { continue }
                     Self.arrow(&c, from: r.origin, to: CGPoint(x: e.x - origin.x, y: e.y - origin.y), color: ink.color)
                 case "label":
-                    Self.label(&c, ink.text ?? "", near: r, size: size)
+                    Self.note(&c, ink.text ?? "", in: r, progress: ink.progress(at: time))
                 case "text":
                     Self.hand(&c, ink.text ?? "", at: CGPoint(x: r.midX, y: r.midY), anchor: .center)
                 default:  // rect (inspect)
@@ -205,15 +221,23 @@ struct InkLayer: View {
         g.draw(ink, at: .zero, anchor: anchor)
     }
 
-    /// The label of a target: to its right and tilted 5°, as on the site; to
-    /// the left when the screen ends there.
-    static func label(_ c: inout GraphicsContext, _ text: String, near r: CGRect, size: CGSize) {
-        let m = c.resolve(Text(text).font(Theme.Typography.hand(24))).measure(in: CGSize(width: CGFloat.infinity, height: CGFloat.infinity))
-        let gap: CGFloat = 28
-        let right = r.maxX + gap + m.width < size.width - 8
-        let x = right ? r.maxX + gap : max(8, r.minX - gap - m.width)
-        let y = min(max(8 + m.height / 2, r.midY), size.height - 8 - m.height / 2)
-        hand(&c, text, at: CGPoint(x: x, y: y), anchor: .leading, tilt: .degrees(5))
+    /// The note the cursor holds: handwriting on yellow paper, so it reads on any app, light, dark or a photo.
+    /// It pops up as the ring is being closed.
+    static func note(_ c: inout GraphicsContext, _ text: String, in r: CGRect, progress: Double) {
+        let u = min(max((progress - 0.55) / 0.2, 0), 1)
+        guard u > 0 else { return }
+        c.opacity *= u
+        c.translateBy(x: r.minX, y: r.maxY)  // it grows out of the corner by the cursor
+        c.rotate(by: .degrees(-1.5))
+        c.scaleBy(x: 0.85 + 0.15 * u, y: 0.85 + 0.15 * u)
+        let paper = Path(roundedRect: CGRect(x: 0, y: -r.height, width: r.width, height: r.height), cornerRadius: 9)
+        var under = c
+        under.addFilter(.shadow(color: Theme.Palette.night.opacity(0.32), radius: 5, y: 2))
+        under.fill(paper, with: .color(Theme.Palette.warm))
+        c.stroke(paper, with: .color(Theme.Palette.markerShade), lineWidth: 1)
+        let pad = Showing.notePadding
+        c.draw(Text(text).font(Theme.Typography.hand(Showing.noteFont)).foregroundColor(Theme.Palette.night),
+               in: CGRect(x: pad.width, y: pad.height - r.height, width: r.width - 2 * pad.width, height: r.height))
     }
 }
 
@@ -226,7 +250,7 @@ struct PillContent: View {
                 ConfirmPill(summary: c.summary, remaining: c.remaining(at: time), total: c.total, hovering: c.hoverStart != nil,
                             onApprove: { model.answerConfirm(true) }, onCancel: { model.answerConfirm(false) })
                     .onHover { model.hoverConfirm($0) }
-            } else if model.state != .idle && !model.labelText.isEmpty {
+            } else if model.state != .idle && !model.labelText.isEmpty && !(model.showing && (model.state == .done || model.telling.until != nil)) {
                 LabelPill(state: model.state, text: model.labelText, time: time, onStop: { model.onStop?() })
             }
         }

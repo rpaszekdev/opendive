@@ -48,10 +48,11 @@ public struct SessionConfig {
 
 /// Where Guide showed something, in global points (for logs and tests).
 public struct GuideMark: Equatable, Sendable {
-    public var kind: String  // point | circle | arrow | highlight | clear
+    public var kind: String  // point | circle | arrow | highlight | draw | clear
     public var point: CGPoint?
     public var rect: CGRect?
     public var label: String?
+    var line: PenLine?
     public init(kind: String, point: CGPoint? = nil, rect: CGRect? = nil, label: String? = nil) {
         self.kind = kind
         self.point = point
@@ -143,7 +144,11 @@ public final class ClientSession {
     }
 
     /// Silence now (talk shortcut, Esc). Queued lines are dropped too.
-    public func stopSpeaking() { speaker?.stop() }
+    public func stopSpeaking() {
+        overlay?.model.telling = Telling()
+        speaker?.stop()
+        voice.flush()
+    }
 
     /// One Esc: stop talking and wipe the drawings. Esc twice still stops everything.
     func escapePressed() {
@@ -158,7 +163,8 @@ public final class ClientSession {
         connection.onOpen = { [weak self] in self?.opened() }
         connection.onEvent = { [weak self] in self?.handle($0) }
         connection.onMedia = { [weak self] m in
-            guard let self, m.kind == .voice, self.config.speakLive, !self.stopped else { return }
+            // Live's voice, or a `say` line the brain speaks with a cloud voice (nobody asked for sound: neither).
+            guard let self, m.kind == .voice, self.config.speakLive || self.speaker != nil, !self.stopped else { return }
             self.voice.play(m.payload)
         }
         connection.onClose = { [weak self] why in
@@ -178,6 +184,9 @@ public final class ClientSession {
         }
         t.onEscape = { [weak self] in
             DispatchQueue.main.async { self?.escapePressed() }
+        }
+        t.onMoved = { [weak self] in
+            DispatchQueue.main.async { self?.overlay?.model.fadeMarks() }
         }
         if !t.start() {
             if config.mode == .drive {
@@ -368,6 +377,9 @@ public final class ClientSession {
         send(EventType.inputAudioEnd, ["pointer": ClientState.Point(x: Double(p.x).rounded(), y: Double(p.y).rounded())])
     }
 
+    /// The microphone is off and what it heard is not a request (or the brain has already taken it).
+    public func cancelAudio() { send(EventType.inputAudioCancel, [String: String]()) }
+
     public func taskAction(_ type: String, id: String) { send(type, ["task_id": id]) }
 
     /// Start the always-on live session (voice + screen). Audio then goes to
@@ -424,14 +436,15 @@ public final class ClientSession {
     var pendingElements: (seq: UInt32, mapping: Mapping)?
     public private(set) var elementReads: [Double] = []  // ms per table read, for logs and benches
 
-    /// After each frame, read the target app's element table for it and send
-    /// it when it changed (else a short `unchanged` note, so the brain knows
-    /// the table it has still holds for this frame). Only with a target app:
-    /// the table holds that app's elements and nothing else (in Private mode,
-    /// of the process instance the capture is bound to). One read at a time;
-    /// the newest frame waiting goes next.
+    /// After each frame, read one app's element table for it and send it when
+    /// it changed (else a short `unchanged` note, so the brain knows the table
+    /// it has still holds for this frame). The app is the target app (in
+    /// Private mode, the process instance the capture is bound to) or, when the
+    /// whole screen is shared without one, the frontmost app. One read at a
+    /// time; the newest frame waiting goes next.
     func refreshElements(seq: UInt32, mapping: Mapping) {
-        guard config.targetApp != nil, !stopped else { return }
+        // Private mode without an app shares nothing.
+        guard config.targetApp != nil || config.captureMode == .screen, !stopped else { return }
         let bound = capturer?.bound
         if config.isPrivate && bound == nil { return }
         if readingElements {
@@ -514,7 +527,12 @@ public final class ClientSession {
         case EventType.labelUpdated:
             if let l = try? env.payload(LabelUpdated.self) {
                 if l.label == "Paused" || l.label == "Listening" { halt(nack: nil) }
-                overlay?.model.setLabel(l.label, detail: l.detail)
+                // The brain's "Listening" is its idle state: show it only while a microphone is really on.
+                if l.label == BuddyState.listening.word, live == nil, let m = overlay?.model, !m.micOpen {
+                    if m.state != .done, m.state != .error { m.set(state: .idle) }  // those two fade by themselves
+                } else {
+                    overlay?.model.setLabel(l.label, detail: l.detail)
+                }
                 events.label(l)
             }
         case EventType.commands:
@@ -532,10 +550,12 @@ public final class ClientSession {
         case EventType.inkDraw:
             if let i = try? env.payload(InkDraw.self) { ink(i) }
         case EventType.say:
-            if let s = try? env.payload(SayEvent.self) { say(s.text) }
+            if let s = try? env.payload(SayEvent.self) { say(s.text, voiced: s.voiced == true) }
+        case EventType.voiceFailed:
+            if let s = try? env.payload(SayEvent.self), !stopped { speaker?.speak(s.text) }
         case EventType.taskUpdated:
             if let t = try? env.payload(TaskUpdated.self) {
-                if t.state == "done", overlay?.model.state != .error { overlay?.model.set(state: .done) }
+                if t.state == "done", let m = overlay?.model { m.tell(.then) { if m.state != .error { m.set(state: .done) } } }
                 events.task(t)
             }
         case EventType.axQuery:
@@ -550,7 +570,8 @@ public final class ClientSession {
             }
         case EventType.liveTranscript:
             if let t = try? env.payload(LiveTranscript.self) {
-                if t.role == "user" { overlay?.model.transcript(t.text) } else { overlay?.model.say(t.text) }
+                // Outside Live they are the words of a request being spoken: the ask box shows them.
+                if live != nil { if t.role == "user" { overlay?.model.transcript(t.text) } else { overlay?.model.say(t.text) } }
                 events.liveTranscript(t)
             }
         case EventType.liveActivity:
@@ -593,11 +614,18 @@ public final class ClientSession {
                            clip: inkClip(m)))
     }
 
-    /// A `say` line: the bubble, and the voice unless Live is talking itself.
-    func say(_ text: String) {
-        overlay?.model.say(text)
-        if live == nil, !stopped { speaker?.speak(text) }
+    /// A `say` line: the bubble, and the voice unless Live is talking itself or the brain speaks the line.
+    /// In an explanation it waits for the sentence before it and for what that one showed (`Telling`).
+    func say(_ text: String, voiced: Bool = false) {
         events.say(text)
+        let aloud = { [weak self] in
+            guard let self else { return }
+            self.overlay?.model.say(text)
+            if self.live == nil, !self.stopped, !voiced { self.speaker?.speak(text) }
+        }
+        guard live == nil, let m = overlay?.model else { return aloud() }
+        m.telling.speaking = { [weak self] in self?.speaker?.speaking ?? false }
+        m.tell(.say(seconds: voiced || speaker?.speaking == nil ? Telling.seconds(text) : 0.3), aloud)  // 0.3 s: until the voice says it speaks
     }
 
     /// Where ink may land: the target app's windows (the process the capture
@@ -620,20 +648,32 @@ public final class ClientSession {
         switch c {
         case .pointAt(let x, let y, let label):
             guard let p = g(x, y) else { return nil }
-            return GuideMark(kind: "point", point: p, rect: CGRect(origin: p, size: .zero), label: label)
+            return GuideMark(kind: "point", point: p, rect: Showing.target(asked: CGRect(origin: p, size: .zero), element: area), label: label)
         case .pointElement(_, let label):
             guard let p = center else { return nil }
             return GuideMark(kind: "point", point: p, rect: area ?? CGRect(origin: p, size: .zero), label: label)
         case .circle(let x, let y, let r):
             guard let mm = m, let p = g(x, y) else { return nil }
             let rad = Double(r) * mm.display.widthPt / Double(mm.shotW)
-            return GuideMark(kind: "circle", point: p, rect: CGRect(x: p.x - rad, y: p.y - rad, width: 2 * rad, height: 2 * rad))
+            let asked = CGRect(x: p.x - rad, y: p.y - rad, width: 2 * rad, height: 2 * rad)
+            return GuideMark(kind: "circle", point: p, rect: Showing.target(asked: asked, element: area))
         case .arrow(let x1, let y1, let x2, let y2):
             guard let a = g(x1, y1), let b = g(x2, y2) else { return nil }
             return GuideMark(kind: "arrow", point: b, rect: CGRect(origin: a, size: CGSize(width: b.x - a.x, height: b.y - a.y)))
         case .highlight(let x, let y, let w, let h):
             guard let a = g(x, y), let b = g(x + w - 1, y + h - 1) else { return nil }
             return GuideMark(kind: "highlight", rect: CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y))
+        case .draw(let stroke):
+            guard let mm = m else { return nil }
+            func on(_ x: Int, _ y: Int) -> CGPoint {  // the pen stays on the screen
+                let p = mm.toGlobal(Double(min(max(x, 0), mm.shotW - 1)), Double(min(max(y, 0), mm.shotH - 1)))
+                return CGPoint(x: p.x, y: p.y)
+            }
+            if case .text(let x, let y, let words) = stroke { return GuideMark(kind: "draw", point: on(x, y), label: words) }
+            guard let line = Drawing.pen(for: stroke, to: on) else { return nil }
+            var mark = GuideMark(kind: "draw", rect: line.box)
+            mark.line = line
+            return mark
         case .clearInk:
             return GuideMark(kind: "clear")
         default:
@@ -646,31 +686,33 @@ public final class ClientSession {
         guard let mark = Self.mark(for: c, mapping: mapping, area: out.area, at: out.cursor) else { return }
         events.guide(mark)
         guard let o = overlay else { return }
-        let until = BuddyModel.now + BuddyModel.guideInkSeconds
-        let color = Theme.Palette.marker
         let clip = inkClip(mapping)
-        switch mark.kind {
-        case "clear":
-            o.model.clearInk()
-        case "point":
-            // An element: the cursor flies to it and draws a ring round it by hand. A bare point: it flies there and stays.
-            let element = mark.rect.flatMap { $0.width > 2 && $0.height > 2 ? $0 : nil }
-            let ring = element.map { HandOval.fitted(HandOval.box(around: $0)) }  // as drawn, so the label sits by it
-            if let ring {
-                o.model.draw(.init(shape: "circle", rect: ring, color: color, until: until, clip: clip))
-            } else if let p = mark.point {
-                o.model.point(to: p)
-            }
-            if let label = mark.label, !label.isEmpty, let r = mark.rect {
-                o.model.draw(.init(shape: "label", rect: ring ?? r, color: color, until: until, text: label))
-            }
-        case "arrow":
-            if let r = mark.rect, let p = mark.point {
-                o.model.draw(.init(shape: "arrow", rect: CGRect(origin: r.origin, size: .zero), color: color, until: until, end: p, clip: clip))
-            }
-        default:
-            if let r = mark.rect { o.model.draw(.init(shape: mark.kind, rect: r, color: color, until: until, clip: clip)) }
+        if mark.kind == "clear" { return o.model.tell(.then) { o.model.wipe() } }
+        o.model.tell(.mark(drawn: mark.kind == "draw")) { Self.put(mark, on: o.model, clip: clip, asked: out.area) }
+    }
+
+    static func put(_ mark: GuideMark, on model: BuddyModel, clip: [CGRect]?, asked area: CGRect?) {
+        switch (mark.kind, mark.rect) {
+        case ("draw", _):
+            model.draw(mark.line, text: mark.label, at: mark.point ?? .zero, clip: clip)
+        case ("arrow", let r?):
+            guard let p = mark.point else { return }
+            model.draw(.init(shape: "arrow", rect: CGRect(origin: r.origin, size: .zero), color: Theme.Palette.marker,
+                             until: BuddyModel.now + BuddyModel.guideInkSeconds, end: p, clip: clip))
+        case ("circle", let r?):
+            // Round the element there, or as large as the model said.
+            model.show(r, ring: r == area ? nil : r, note: mark.label, clip: clip)
+        case (_, let r?):
+            model.show(r, highlight: mark.kind == "highlight", note: mark.label, clip: clip)
+        default: break
         }
+    }
+
+    /// The frame of the element under a point the model gave, in the app the picture is of. Not on the main
+    /// thread: it waits for that app.
+    func elementFrame(at p: CGPoint) -> CGRect? {
+        guard let app = AXSearch.app(target: config.targetApp, bound: capturer?.bound) else { return nil }
+        return AXNode.application(pid: app.processIdentifier).elementOrDeepest(at: p)?.frame
     }
 
     // MARK: - Commands
@@ -737,7 +779,9 @@ public final class ClientSession {
             runElement(cmd, command, backend: backend, ticket: ticket)
             return
         }
-        if let pt = command.point, history.isStale(seq: cmd.frame_seq, now: clock.now(), point: pt) {
+        var looks = false  // a look asks for the picture as it is now: it cannot be out of date
+        if case .inspect = command { looks = true }
+        if !looks, let pt = command.point, history.isStale(seq: cmd.frame_seq, now: clock.now(), point: pt) {
             finish(cmd, ExecOutcome(ok: false, error: "stale_target", via: "none"))
             return
         }
@@ -750,11 +794,19 @@ public final class ClientSession {
             return
         }
         if command.isShow {
-            // Point and ink: the executor checks the mode (and posts nothing),
+            // Point and ink: the executor checks the mode (and posts nothing), what is there is looked up,
             // then the overlay shows it; the ack does not wait for the flight.
-            let out = backend.execute(command, mapping: mapping)
-            if out.ok { show(command, mapping: mapping, outcome: out) }
-            finish(cmd, out)
+            work.async { [weak self] in
+                var out = backend.execute(command, mapping: mapping)
+                if out.ok, let m = Self.mark(for: command, mapping: mapping), m.kind == "point" || m.kind == "circle", let p = m.point {
+                    out.area = self?.elementFrame(at: p)
+                }
+                DispatchQueue.main.async {
+                    guard let self, self.generation == ticket else { return }
+                    if out.ok { self.show(command, mapping: mapping, outcome: out) }
+                    self.finish(cmd, out)
+                }
+            }
             return
         }
         // The Drop flies to the target; the action fires at take-off

@@ -1,6 +1,6 @@
 # Security
 
-Freefall can see your screen and, in `--live` mode, control your mouse and keyboard. Treat it like any tool with those powers.
+OpenDive can see your screen and, in `--live` mode, control your mouse and keyboard. Treat it like any tool with those powers.
 
 ## Reporting a vulnerability
 
@@ -12,7 +12,7 @@ Please report privately to the maintainers (open a private security advisory on 
 - **Kill switch.** Esc twice within 1 s stops the run and releases held keys. Real mouse or keyboard input pauses the agent. `--live` refuses to start if the listen-only input tap cannot be installed.
 - **Confirmation for irreversible actions.** Sending a message or email, deleting, purchases and payments, and entering credentials ask first (the user can turn confirmations off). See the Safety section of the README.
 - **Passwords stay out.** Password and secure text field values are never read or sent.
-- **No remote telemetry.** Timing logs are local JSONL files under `runs/`. Nothing is sent anywhere except the model and decision providers you configure.
+- **No remote telemetry.** Timing logs are local JSONL files under `runs/`. Nothing is sent anywhere except the model and decision providers you configure. With an OpenDive key those calls go through our key server (`supabase/functions/plus`), which passes them to DeepSeek, counts what they cost and stores no screen, voice or text.
 - **No keys on disk.** Keys are read from environment variables at call time. Config files only name the variable. Logs record variable names, never values. Provider error messages are reduced to the error text.
 - **Pinned dependencies.** Exact versions in `pyproject.toml`.
 

@@ -264,4 +264,26 @@ import Testing
         m.advance(pointer: .zero, now: BuddyModel.now + 0.2)
         #expect(m.pose.tip == at)  // and the cursor stays where it is
     }
+
+    /// Between requests nothing follows the pointer; the cursor comes back for work and goes again after it.
+    @Test func hidesWhenThereIsNothingToDo() {
+        let m = BuddyModel()
+        m.hidesAtRest = true
+        var t = BuddyModel.now
+        func run(_ seconds: Double) { let end = t + seconds; while t < end { t += 1.0 / 60; m.advance(pointer: .zero, now: t) } }
+        run(2)
+        #expect(m.presence == 0 && m.asleep)
+        let still = m.pose
+        run(1)
+        #expect(m.pose == still)  // asleep: nothing is redrawn
+        m.setLabel("Working", detail: "Pressing Search")
+        run(1)
+        #expect(m.presence == 1 && !m.asleep)
+        m.setLabel("Idle")
+        run(5)
+        #expect(m.presence == 0)
+        m.hidesAtRest = false
+        run(1)
+        #expect(m.presence == 1)
+    }
 }

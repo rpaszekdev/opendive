@@ -41,6 +41,11 @@ public enum Theme {
         public static let lace = Color(nsColor: NSColor(hex: 0xFFDA3B))
         public static let laceShade = Color(nsColor: NSColor(hex: 0x80531C))
         public static let night = Color(nsColor: NSColor(hex: 0x131E30))
+        // The ask box, in the site's page colours (site/src/styles/global.css: --back, --warm, --muted, --line).
+        public static let paper = Color(nsColor: NSColor(hex: 0xFCFCF9))
+        public static let warm = Color(nsColor: NSColor(hex: 0xFFDA35))
+        public static let siteMuted = Color(nsColor: NSColor(hex: 0x415064))
+        public static let siteLine = Color(nsColor: NSColor(hex: 0x142E44, alpha: 0.15))
     }
 
     public enum Gradient {
@@ -74,7 +79,8 @@ public enum Theme {
         /// What the cursor writes: labels next to a target, notes on the board.
         /// ponytail: Bradley Hand ships with macOS (the system font if it is missing);
         /// the site uses Caveat Bold, which needs a font file in a resource bundle.
-        public static func hand(_ size: CGFloat) -> Font { .custom("BradleyHandITCTT-Bold", size: size) }
+        public static let handName = "BradleyHandITCTT-Bold"
+        public static func hand(_ size: CGFloat) -> Font { .custom(handName, size: size) }
     }
 
     public enum Radius {

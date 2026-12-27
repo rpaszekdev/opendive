@@ -13,12 +13,21 @@ import Foundation
 ///     open "Safari" | open "Downloads"   (open an app or a folder, see OpenTarget)
 ///     point X Y ["label"] | point #N ["label"]           (show, never act)
 ///     circle X Y R    arrow X1 Y1 X2 Y2    highlight X Y W H    clear
+///     draw X1 Y1 X2 Y2 …    draw curve …    draw oval X Y RX RY
+///     draw arrow X1 Y1 X2 Y2    draw text X Y "words"
 ///                                                         (overlay ink; `ink `
 ///                                                          prefix accepted)
 ///
 /// Lenient like the Python parser: bullets, numbering, backticks, commas,
 /// `click(10, 20)` and smart quotes are accepted; prose returns nil.
 public enum MouseButton: String, Codable, Sendable { case left, right, middle }
+
+/// One stroke of a drawing on the overlay. Points are x, y, x, y, … in screenshot pixels.
+public enum DrawStroke: Equatable, Sendable {
+    case line([Int]), curve([Int]), arrow([Int])
+    case oval(x: Int, y: Int, rx: Int, ry: Int)
+    case text(x: Int, y: Int, String)
+}
 
 public enum Command: Equatable, Sendable {
     case move(x: Int, y: Int)
@@ -55,6 +64,7 @@ public enum Command: Equatable, Sendable {
     case arrow(x1: Int, y1: Int, x2: Int, y2: Int)
     case highlight(x: Int, y: Int, w: Int, h: Int)
     case clearInk
+    case draw(DrawStroke)
 
     /// The element id for element commands.
     public var element: Int? {
@@ -70,7 +80,7 @@ public enum Command: Equatable, Sendable {
     public var isGuideSafe: Bool {
         switch self {
         case .say, .done, .note, .taskAdd, .taskActivate, .taskDone, .wait, .inspect,
-             .pointAt, .pointElement, .circle, .arrow, .highlight, .clearInk:
+             .pointAt, .pointElement, .circle, .arrow, .highlight, .clearInk, .draw:
             return true
         default:
             return false
@@ -80,7 +90,7 @@ public enum Command: Equatable, Sendable {
     /// Point and ink lines: drawn on the overlay, nothing else.
     public var isShow: Bool {
         switch self {
-        case .pointAt, .pointElement, .circle, .arrow, .highlight, .clearInk: return true
+        case .pointAt, .pointElement, .circle, .arrow, .highlight, .clearInk, .draw: return true
         default: return false
         }
     }
@@ -111,6 +121,7 @@ public enum Command: Equatable, Sendable {
         case .arrow: return "arrow"
         case .highlight: return "highlight"
         case .clearInk: return "clear"
+        case .draw: return "draw"
         }
     }
 
@@ -144,7 +155,8 @@ public struct ParsedLine: Equatable, Sendable {
 public enum CommandParser {
     public static let maxWaitMs = 10_000
     public static let maxTypeChars = 2_000
-    static let inkVerbs: Set<String> = ["circle", "arrow", "highlight", "clear"]
+    static let inkVerbs: Set<String> = ["circle", "arrow", "highlight", "clear", "draw"]
+    public static let maxDrawPoints = 80
     static let verbs: Set<String> = Set([
         "move", "click", "double", "drag", "scroll", "type", "press", "hold", "release",
         "wait", "inspect", "say", "done", "task", "note", "focus", "open", "point", "ink",
@@ -246,7 +258,7 @@ public enum CommandParser {
                   inkVerbs.contains(rest[sr].lowercased()),
                   rest[sr.upperBound...].first.map({ !$0.isNumber && !$0.isLetter }) ?? true
             else {
-                return verbWord.first?.isUppercase == true ? nil : bad("ink needs circle, arrow, highlight or clear")
+                return verbWord.first?.isUppercase == true ? nil : bad("ink needs circle, arrow, highlight, draw or clear")
             }
             verb = rest[sr].lowercased()
             rest = String(rest[sr.upperBound...]).trimmingCharacters(in: .whitespaces)
@@ -396,6 +408,7 @@ extension CommandParser {
     static func ink(verb: String, rest: String, inBounds: (Int, Int) -> Bool,
                     ok: (Command) -> ParsedLine, bad: (String) -> ParsedLine) -> ParsedLine? {
         if verb == "clear" { return rest.isEmpty ? ok(.clearInk) : nil }
+        if verb == "draw" { return draw(rest, ok: ok, bad: bad) }
         let tokens = rest.split(whereSeparator: { $0 == " " || $0 == "," || $0 == "\t" }).map(String.init)
         guard let first = tokens.first, first.range(of: #"^-?\d"#, options: .regularExpression) != nil else { return nil }
         let n = verb == "circle" ? 3 : 4
@@ -416,6 +429,36 @@ extension CommandParser {
             if v[2] <= 0 || v[3] <= 0 { return bad("highlight needs positive W H") }
             return ok(.highlight(x: v[0], y: v[1], w: v[2], h: v[3]))
         }
+    }
+
+    /// `draw X1 Y1 X2 Y2 …`, `draw curve …`, `draw oval X Y RX RY`, `draw arrow X1 Y1 X2 Y2`, `draw text X Y "words"`
+    /// (mirror of `_draw_line`). "Draw a house" is prose.
+    static func draw(_ rest: String, ok: (Command) -> ParsedLine, bad: (String) -> ParsedLine) -> ParsedLine? {
+        let tokens = rest.split(whereSeparator: { $0 == " " || $0 == "," || $0 == "\t" }).map(String.init)
+        let first = tokens.first?.lowercased() ?? ""
+        let kind = ["curve", "oval", "arrow", "text"].contains(first) ? first : "line"
+        let numbers = kind == "line" ? tokens : Array(tokens.dropFirst())
+        guard let n = numbers.first, n.range(of: #"^-?\d"#, options: .regularExpression) != nil else { return nil }
+        if kind == "text" {
+            guard let m = rest.range(of: #"^text[\s,]+-?\d+(?:\.\d+)?[\s,]+-?\d+(?:\.\d+)?(?=[\s,])"#, options: [.regularExpression, .caseInsensitive]),
+                  let at = nums(numbers, 2),
+                  let words = label(rest[m.upperBound...].trimmingCharacters(in: CharacterSet(charactersIn: " ,\t"))), !words.isEmpty
+            else { return bad("draw text needs X Y \"words\"") }
+            return ok(.draw(.text(x: at[0], y: at[1], words)))
+        }
+        let v = nums(numbers, numbers.count)
+        if kind == "oval" {
+            guard let v, v.count == 4, v[2] > 0, v[3] > 0 else { return bad("draw oval needs X Y RX RY") }
+            return ok(.draw(.oval(x: v[0], y: v[1], rx: v[2], ry: v[3])))
+        }
+        if kind == "arrow" {
+            guard let v, v.count == 4, v[0] != v[2] || v[1] != v[3] else { return bad("draw arrow needs X1 Y1 X2 Y2") }
+            return ok(.draw(.arrow(v)))
+        }
+        guard let v, v.count % 2 == 0, (2...maxDrawPoints).contains(v.count / 2) else {
+            return bad("draw needs X Y pairs: 2 to \(maxDrawPoints) points")
+        }
+        return ok(.draw(kind == "curve" ? .curve(v) : .line(v)))
     }
 
     /// `press #N`, `click #N`, `type #N "text"`, `focus #N`, `point #N` (mirror of `_element_line`).

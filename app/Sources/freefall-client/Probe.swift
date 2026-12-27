@@ -71,8 +71,9 @@ enum Probe {
 
     /// Run command lines locally (no brain). Coordinates are frame pixels of
     /// the main display (or the display holding --app's first window).
-    static func act(lines: [String], mode: InputMode, app name: String?, preferAX: Bool = true) {
+    static func act(lines: [String], mode: InputMode, app name: String?, preferAX: Bool = true, realClicks: Bool = false) {
         let exec = Executor(mode: mode, targetApp: name)
+        exec.realClicks = realClicks
         exec.preferAX = preferAX
         var display = Displays.main
         if let name, let a = Apps.find(name), let w = AXNode.application(pid: a.processIdentifier).windows.first?.frame {

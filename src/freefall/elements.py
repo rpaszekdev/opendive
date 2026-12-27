@@ -87,10 +87,14 @@ class ElementTable:
             out.append(f"{line} @{cx},{cy}")
         return out
 
-    def state_text(self, limit: int = 40) -> str:
-        """Names and values for a decision question ("App state ...")."""
+    def state_text(self, limit: int = MAX_ELEMENTS) -> str:
+        """Names and values for a decision question ("App state ...").
+
+        Fields with a value come first: they hold results (an address, a total),
+        and a browser lists its address bar after dozens of links.
+        """
         parts = []
-        for n, el in list(self.elements.items())[:limit]:
+        for n, el in sorted(self.elements.items(), key=lambda kv: not kv[1].get("value"))[:limit]:
             name, value = element_name(el), el.get("value")
             if not (name or value):
                 continue
