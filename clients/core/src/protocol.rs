@@ -13,6 +13,7 @@ pub mod ev {
     pub const SESSION_CREATE: &str = "session.create";
     pub const INPUT_TEXT_APPEND: &str = "input.text.append";
     pub const INPUT_AUDIO_END: &str = "input.audio.end";
+    pub const INPUT_AUDIO_CANCEL: &str = "input.audio.cancel";
     pub const COMMAND_RESULTS: &str = "computer.command.results";
     pub const INPUT_NACK: &str = "computer.input.nack";
     pub const TASK_ACTIVATE: &str = "task.activate";
@@ -34,6 +35,7 @@ pub mod ev {
     pub const CONFIRM_REQUEST: &str = "confirm.request";
     pub const INK_DRAW: &str = "ink.draw";
     pub const SAY: &str = "say";
+    pub const VOICE_FAILED: &str = "voice.failed";
     pub const TASK_UPDATED: &str = "task.updated";
     pub const CLOCK_REPORT: &str = "clock.report";
     pub const ERROR: &str = "error";
@@ -43,14 +45,14 @@ pub mod ev {
     pub const AX_QUERY: &str = "ax.query";
 }
 
-pub const CLIENT_TO_BRAIN: [&str; 15] = [
-    ev::SESSION_CREATE, ev::INPUT_TEXT_APPEND, ev::INPUT_AUDIO_END, ev::COMMAND_RESULTS, ev::INPUT_NACK,
+pub const CLIENT_TO_BRAIN: [&str; 16] = [
+    ev::SESSION_CREATE, ev::INPUT_TEXT_APPEND, ev::INPUT_AUDIO_END, ev::INPUT_AUDIO_CANCEL, ev::COMMAND_RESULTS, ev::INPUT_NACK,
     ev::TASK_ACTIVATE, ev::TASK_DISMISS, ev::TASK_FINISH, ev::CONFIRM_REPLY, ev::CLIENT_STATE, ev::FRAME_META,
     ev::LIVE_START, ev::LIVE_STOP, ev::AX_RESULT, ev::AX_ELEMENTS,
 ];
-pub const BRAIN_TO_CLIENT: [&str; 15] = [
+pub const BRAIN_TO_CLIENT: [&str; 16] = [
     ev::SESSION_CREATED, ev::LABEL_UPDATED, ev::COMMANDS, ev::SAFETY_STARTED, ev::SAFETY_FINISHED,
-    ev::CONFIRM_REQUEST, ev::INK_DRAW, ev::SAY, ev::TASK_UPDATED, ev::CLOCK_REPORT, ev::ERROR, ev::LIVE_STATE,
+    ev::CONFIRM_REQUEST, ev::INK_DRAW, ev::SAY, ev::VOICE_FAILED, ev::TASK_UPDATED, ev::CLOCK_REPORT, ev::ERROR, ev::LIVE_STATE,
     ev::LIVE_TRANSCRIPT, ev::LIVE_ACTIVITY, ev::AX_QUERY,
 ];
 
