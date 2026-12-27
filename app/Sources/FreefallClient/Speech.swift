@@ -14,6 +14,12 @@ public protocol SpeechEngine: AnyObject {
     func speak(_ text: String)
     /// Stop now and drop everything queued.
     func stop()
+    /// Whether it is speaking now; nil when it cannot tell.
+    var speaking: Bool? { get }
+}
+
+extension SpeechEngine {
+    public var speaking: Bool? { nil }
 }
 
 /// What the user picked in Settings > Voice.
@@ -80,6 +86,7 @@ public final class SystemSpeech: SpeechEngine {
     }
 
     public func stop() { synth.stopSpeaking(at: .immediate) }
+    public var speaking: Bool? { synth.isSpeaking }
 
     /// Installed voices for the Settings picker: (identifier, "Name (language)").
     public static var voices: [(id: String, name: String)] {

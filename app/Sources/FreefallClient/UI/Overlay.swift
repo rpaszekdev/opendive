@@ -73,7 +73,7 @@ struct OverlayRootView: View {
                 if let b = model.bubble, model.showing {
                     // Something is being shown: the words go to the foot of the screen, clear of it.
                     SpeechBubble(bubble: b, time: pose.time, tail: nil)
-                        .frame(width: 440, height: 140, alignment: .bottom)
+                        .frame(width: 620, height: 140, alignment: .bottom)
                         .position(x: size.width / 2, y: size.height - 96 - 70)
                         .allowsHitTesting(false)
                 } else if let b = model.bubble {
@@ -138,7 +138,8 @@ struct InkLayer: View {
 
     var body: some View {
         Canvas { ctx, _ in
-            for ink in inks {
+            func written(_ i: BuddyModel.Ink) -> Bool { i.shape == "label" || i.shape == "words" }
+            for ink in inks.filter({ !written($0) }) + inks.filter(written) {  // no line runs through words
                 var c = ctx
                 c.opacity = ink.opacity(at: time)
                 let r = ink.rect.offsetBy(dx: -origin.x, dy: -origin.y)
@@ -249,7 +250,7 @@ struct PillContent: View {
                 ConfirmPill(summary: c.summary, remaining: c.remaining(at: time), total: c.total, hovering: c.hoverStart != nil,
                             onApprove: { model.answerConfirm(true) }, onCancel: { model.answerConfirm(false) })
                     .onHover { model.hoverConfirm($0) }
-            } else if model.state != .idle && !model.labelText.isEmpty && !(model.state == .done && model.showing) {
+            } else if model.state != .idle && !model.labelText.isEmpty && !(model.showing && (model.state == .done || model.telling.until != nil)) {
                 LabelPill(state: model.state, text: model.labelText, time: time, onStop: { model.onStop?() })
             }
         }

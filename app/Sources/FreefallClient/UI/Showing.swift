@@ -117,7 +117,8 @@ extension BuddyModel {
     /// The user scrolled or clicked: what the marks are about has moved or changed, so they go. A drawing goes
     /// too, once it is finished: a hand on the trackpad does not stop it half way.
     public func fadeMarks(now t: Double = BuddyModel.now) {
-        let drawing = ink.contains { $0.drawn && $0.progress(at: t) < 1 }
+        let drawing = ink.contains { $0.drawn && $0.progress(at: t) < 1 } || telling.steps.contains { $0.kind == .mark(drawn: true) }
+        if !drawing { telling.steps.removeAll { $0.kind == .mark(drawn: false) } }  // the things to point at have moved
         func goes(_ i: Ink) -> Bool { i.drawn ? !drawing : i.target != nil || i.about != nil }
         guard ink.contains(where: { goes($0) && !$0.leaving(at: t) }) else { return }
         ink = ink.compactMap { i in

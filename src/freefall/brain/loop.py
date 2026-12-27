@@ -38,6 +38,10 @@ from .skills import SkillStore
 DEICTIC = re.compile(r"\b(this|that|these|those|here|there|it)\b", re.I)
 
 
+# A model that draws the same strokes over and over does not stop by itself: it was seen to write one 225 times.
+STUCK_STROKES = 3
+
+
 @dataclass
 class BrainConfig:
     max_turns: int = 6
@@ -732,9 +736,11 @@ class Brain(Program):
         timing_obj = None
 
         done_queued = False
+        strokes: set[str] = set()
+        again = 0  # strokes it had already drawn in this reply
 
         def handle(parsed: list, now: float, ls: float | None) -> None:
-            nonlocal n_cmds, done_queued
+            nonlocal n_cmds, done_queued, again
             pt = getattr(self.provider, "timing", None)
             headers_t = _mono_to_session(self.clock, getattr(pt, "headers_at", None))
             for p in parsed:
@@ -748,6 +754,11 @@ class Brain(Program):
                     self.feedback.append(f"rejected {p.raw!r}: {p.reason}")
                     self._log("rejected", raw=p.raw, reason=p.reason)
                     continue
+                if p.verb == "draw":
+                    if p.raw in strokes:
+                        again += 1
+                        continue
+                    strokes.add(p.raw)
                 n_cmds += 1
                 t = ActionTiming(
                     turn=turn,
@@ -787,6 +798,9 @@ class Brain(Program):
                     parsed = parser.feed(chunk)
                     handle(parsed, now, line_start)
                     line_start = now if parser.buffer.strip() else None
+                    if again >= STUCK_STROKES:
+                        self._log("stuck", turn=turn, strokes=len(strokes))
+                        break
                 else:
                     parser.feed(chunk)
             else:
@@ -809,7 +823,7 @@ class Brain(Program):
             if replan_task:
                 replan_task.cancel()
             aclose = getattr(stream, "aclose", None)
-            if stopped and aclose:
+            if (stopped or again >= STUCK_STROKES) and aclose:
                 try:
                     await aclose()
                 except Exception:

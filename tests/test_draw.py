@@ -10,6 +10,7 @@ from freefall.providers import _http
 from freefall.safety.gate import SafetyGate
 from freefall.server.dispatch import stale, target
 from freefall.types import Frame
+from tests.test_instant import ack, client, send, until
 
 
 def p(line, **kw):
@@ -108,3 +109,33 @@ def test_a_stroke_or_a_look_is_never_out_of_date():
         assert target(p(line), old) is None and not stale(p(line), old, new, 10.0), line
     assert not stale(p("inspect 0 0 1280 800"), old, new, 10.0)
     assert stale(p("click 10 20"), old, new, 10.0)
+
+
+def test_a_model_stuck_on_one_stroke_is_stopped(monkeypatch):
+    """Seen live: the same draw line 225 times, up to the limit on the reply. Each stroke is drawn once, and the reply is over."""
+    read = []
+
+    class Stuck:
+        name = "fake:stuck"
+        timing = None
+
+        async def stream(self, *a, **kw):
+            yield "draw oval 640 150 30 30\n"
+            for i in range(200):
+                read.append(i)
+                yield "draw 640 300 640 340\n"
+
+    monkeypatch.setattr("freefall.server.session.get_provider", lambda *a, **k: Stuck())
+
+    async def run():
+        drawn = []
+        async with client("dry-run", decider="fake") as (ws, s):
+            await send(ws, "input.text.append", text="a picture of the water cycle")
+            for _ in range(2):
+                c = (await until(ws, "computer.commands"))["cmds"][0]
+                drawn.append(c["line"])
+                await ack(ws, c)
+            await asyncio.wait_for(s.job, 3)
+        return drawn
+
+    assert asyncio.run(run()) == ["draw oval 640 150 30 30", "draw 640 300 640 340"] and len(read) < 10

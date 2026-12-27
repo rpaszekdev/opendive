@@ -40,7 +40,7 @@ public final class BuddyModel: ObservableObject {
             guard style == .say else { return 1 }
             let typed = min(0.9, 0.022 * Double(text.count))
             let words = Double(text.split(separator: " ").count)
-            let fadeStart = start + typed + 3 + 0.04 * words
+            let fadeStart = start + max(typed + 3 + 0.04 * words, Telling.seconds(text) + 0.6)  // not before it is said
             return time < fadeStart ? 1 : max(0, 1 - (time - fadeStart) / Theme.Duration.slow)
         }
     }
@@ -154,6 +154,7 @@ public final class BuddyModel: ObservableObject {
     var pen: (ink: Ink, start: Double)?
     /// Rings and strokes waiting for the cursor to finish the one it is drawing.
     var rings: [UUID] = []
+    var telling = Telling()
     var penScale = 1.0
     var steering = Steering()
     var lace = Lace()
@@ -288,8 +289,14 @@ public final class BuddyModel: ObservableObject {
     /// The longest the cursor needs to reach a ring and draw it.
     static let ringWatchSeconds = Theme.Buddy.flightDuration(.greatestFiniteMagnitude) + HandOval.duration
 
-    /// `clear`, and Esc: every drawing goes at once.
+    /// Esc, and a new request: every drawing goes at once, and what was still to be told.
     public func clearInk() {
+        telling = Telling()
+        wipe()
+    }
+
+    /// `clear`: the drawings go, and the explanation goes on.
+    func wipe() {
         if !ink.isEmpty { ink.removeAll() }
         rings = []
         letGo()
@@ -297,7 +304,7 @@ public final class BuddyModel: ObservableObject {
 
     /// While set and in the future, the companion stays where it landed
     /// instead of following the pointer (a Guide point).
-    public private(set) var holdUntil: Double?
+    public internal(set) var holdUntil: Double?
 
     /// Guide: fly to a target and stay there for `hold` seconds. The user's
     /// real pointer never moves: only the overlay does.
@@ -336,7 +343,7 @@ public final class BuddyModel: ObservableObject {
 
     /// Whether the cursor has a reason to be on the screen.
     func busy(at t: Double) -> Bool {
-        if flight != nil || pen != nil || !rings.isEmpty || bubble != nil || confirm != nil { return true }
+        if flight != nil || pen != nil || !rings.isEmpty || telling.until != nil || bubble != nil || confirm != nil { return true }
         if let h = holdUntil, t < h { return true }
         return state == .paused ? t - lastStateChange < 4 : state != .idle
     }
@@ -361,6 +368,7 @@ public final class BuddyModel: ObservableObject {
     public func advance(pointer: CGPoint, now t: Double = BuddyModel.now) {
         let dt = lastAdvance == 0 ? 1.0 / 60 : min(0.05, t - lastAdvance)
         lastAdvance = t
+        tellOn(now: t)
         advancePresence(now: t, dt: dt)
         if presence == 0, landing.isEmpty, !ink.contains(where: { $0.progress(at: t) < 1 || $0.leaving(at: t) }) {
             asleep = true  // nothing moves (a finished drawing may be up): publish nothing, so nothing is redrawn

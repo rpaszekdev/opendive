@@ -280,7 +280,7 @@ public struct SpeechBubble: View {
                 if tail == nil { Text(bubble.text).hidden() }  // as wide as it will get, so it does not grow while it types
                 Text(shown)
             }
-                .font(Theme.Typography.bubble)
+                .font(tail == nil ? .system(size: 18, weight: .medium) : Theme.Typography.bubble)  // the caption of a drawing
                 .foregroundStyle(bubble.style == .transcript ? Theme.Palette.ink2 : Theme.Palette.ink)
             if bubble.style == .transcript {
                 Rectangle().fill(Theme.Palette.canopy).frame(width: 1.5, height: 15)

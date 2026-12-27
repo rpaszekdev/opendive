@@ -145,6 +145,7 @@ public final class ClientSession {
 
     /// Silence now (talk shortcut, Esc). Queued lines are dropped too.
     public func stopSpeaking() {
+        overlay?.model.telling = Telling()
         speaker?.stop()
         voice.flush()
     }
@@ -554,7 +555,7 @@ public final class ClientSession {
             if let s = try? env.payload(SayEvent.self), !stopped { speaker?.speak(s.text) }
         case EventType.taskUpdated:
             if let t = try? env.payload(TaskUpdated.self) {
-                if t.state == "done", overlay?.model.state != .error { overlay?.model.set(state: .done) }
+                if t.state == "done", let m = overlay?.model { m.tell(.then) { if m.state != .error { m.set(state: .done) } } }
                 events.task(t)
             }
         case EventType.axQuery:
@@ -614,10 +615,17 @@ public final class ClientSession {
     }
 
     /// A `say` line: the bubble, and the voice unless Live is talking itself or the brain speaks the line.
+    /// In an explanation it waits for the sentence before it and for what that one showed (`Telling`).
     func say(_ text: String, voiced: Bool = false) {
-        overlay?.model.say(text)
-        if live == nil, !stopped, !voiced { speaker?.speak(text) }
         events.say(text)
+        let aloud = { [weak self] in
+            guard let self else { return }
+            self.overlay?.model.say(text)
+            if self.live == nil, !self.stopped, !voiced { self.speaker?.speak(text) }
+        }
+        guard live == nil, let m = overlay?.model else { return aloud() }
+        m.telling.speaking = { [weak self] in self?.speaker?.speaking ?? false }
+        m.tell(.say(seconds: voiced || speaker?.speaking == nil ? Telling.seconds(text) : 0.3), aloud)  // 0.3 s: until the voice says it speaks
     }
 
     /// Where ink may land: the target app's windows (the process the capture
@@ -679,20 +687,23 @@ public final class ClientSession {
         events.guide(mark)
         guard let o = overlay else { return }
         let clip = inkClip(mapping)
+        if mark.kind == "clear" { return o.model.tell(.then) { o.model.wipe() } }
+        o.model.tell(.mark(drawn: mark.kind == "draw")) { Self.put(mark, on: o.model, clip: clip, asked: out.area) }
+    }
+
+    static func put(_ mark: GuideMark, on model: BuddyModel, clip: [CGRect]?, asked area: CGRect?) {
         switch (mark.kind, mark.rect) {
-        case ("clear", _):
-            o.model.clearInk()
         case ("draw", _):
-            o.model.draw(mark.line, text: mark.label, at: mark.point ?? .zero, clip: clip)
+            model.draw(mark.line, text: mark.label, at: mark.point ?? .zero, clip: clip)
         case ("arrow", let r?):
             guard let p = mark.point else { return }
-            o.model.draw(.init(shape: "arrow", rect: CGRect(origin: r.origin, size: .zero), color: Theme.Palette.marker,
-                               until: BuddyModel.now + BuddyModel.guideInkSeconds, end: p, clip: clip))
+            model.draw(.init(shape: "arrow", rect: CGRect(origin: r.origin, size: .zero), color: Theme.Palette.marker,
+                             until: BuddyModel.now + BuddyModel.guideInkSeconds, end: p, clip: clip))
         case ("circle", let r?):
             // Round the element there, or as large as the model said.
-            o.model.show(r, ring: r == out.area ? nil : r, note: mark.label, clip: clip)
+            model.show(r, ring: r == area ? nil : r, note: mark.label, clip: clip)
         case (_, let r?):
-            o.model.show(r, highlight: mark.kind == "highlight", note: mark.label, clip: clip)
+            model.show(r, highlight: mark.kind == "highlight", note: mark.label, clip: clip)
         default: break
         }
     }
