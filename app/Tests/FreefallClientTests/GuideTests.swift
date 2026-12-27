@@ -106,8 +106,8 @@ final class FakeSink: PCMSink {
         await waitUntil { done.count == 2 }  // then the point line runs
         #expect(done.count == 2 && done[0].0 == "click 500 250" && done[0].1.error == Executor.guideRefusal)
         #expect(done[1].1.ok && done[1].1.via == "overlay")
-        #expect(marks == [GuideMark(kind: "point", point: CGPoint(x: 350.3, y: 175.3), rect: CGRect(x: 350.3, y: 175.3, width: 0, height: 0),
-                                    label: "Search")])
+        // Not its rect: that is the element there on the real screen the test runs on.
+        #expect(marks.count == 1 && marks[0].kind == "point" && marks[0].label == "Search" && marks[0].point == CGPoint(x: 350.3, y: 175.3))
         #expect(s.executor.postedCount == 0)
         // A line for another mode is not run by a Guide session.
         s.queue = [WireCommand(cmdID: "c3", line: "click 1 1", mode: "background")]

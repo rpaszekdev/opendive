@@ -19,6 +19,7 @@ from ..bind import BOUND, ROW_ROLES, bind, has_visible_name, written_name
 from ..clock import ActionTiming
 from ..commands import ELEMENT_VERBS, NAMED_VERBS, Command, element_name, element_text, parse_line, quote
 from ..types import Frame
+from ..safety.gate import CLEAR_PRESS_ROLES
 from .skills import DONE_LINE, Replay, Skill, SkillStore, named_lines, recordable, secret_field, state_of, verdict_key
 from .steps import MODE, Judged, StepFailure, Steps
 
@@ -35,6 +36,10 @@ CONTENT_ROLES = ROW_ROLES | {"AXStaticText", "AXImage"}
 
 def _ms(t0: float) -> float:
     return round((time.perf_counter() - t0) * 1000, 1)
+
+
+# Controls with nothing else to press inside them.
+CONTROL_ROLES = (CLEAR_PRESS_ROLES - ROW_ROLES - {"AXRow", "AXCell"}) | {"AXButton", "AXLink", "AXMenuItem"}
 
 
 class Program:
@@ -71,6 +76,8 @@ class Program:
         coordinate, the newest for an element (it may have just appeared)."""
         context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
         element = cmd.args.get("element") if cmd.verb in ELEMENT_VERBS else None
+        if element is None and (pressed := self._under(cmd)) is not None:
+            return self._assess(pressed, frame)
         if element is None:
             return asyncio.ensure_future(self.gate.assess(cmd, frame, context))
         if near is None:
@@ -79,6 +86,23 @@ class Program:
             key = verdict_key(self.task, cmd, near) if self.skills is not None else None
             return asyncio.ensure_future(self.gate.assess(cmd, None, context, {NEAR_KEY: near}, key))
         return asyncio.ensure_future(self.gate.assess(cmd, self.ring.newest() or frame, context))
+
+    def _under(self, cmd: Command) -> Command | None:
+        """A plain click on a named element of this turn's table, as a press of that element: what is judged is
+        the same, from its role and name, without sending a screenshot. The click itself still runs as written."""
+        if (cmd.verb != "click" or cmd.args["button"] != "left" or not self.cfg.text_first
+                or self.table is None or self.table.truncated):
+            return None
+        x, y = cmd.args["x"], cmd.args["y"]
+        hits = [(el["w"] * el["h"], n, el) for n, el in self.table.elements.items()
+                if el["x"] <= x < el["x"] + el["w"] and el["y"] <= y < el["y"] + el["h"]]
+        if not hits:
+            return None
+        _, n, el = min(hits, key=lambda h: (h[0], h[1]))
+        # A row or a pane may hold a button the table does not have: then the picture is needed.
+        if el.get("role") not in CONTROL_ROLES or not has_visible_name(el):
+            return None
+        return Command("el_press", {"el": n, "element": el, "table": self.table.table}, cmd.raw, cmd.index)
 
     def _prejudge(self, cmd: Command, frame: Frame) -> bool:
         """Start the risk check of a named line whose element is on screen

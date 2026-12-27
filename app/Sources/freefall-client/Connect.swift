@@ -49,6 +49,7 @@ enum Connect {
         }
         if args.flags.contains("overlay") {
             let o = OverlayController()
+            o.model.hidesAtRest = args.flags.contains("ask")  // the box is how it is called: until then nothing is on the screen
             o.show()
             overlay = o
         }
@@ -56,6 +57,7 @@ enum Connect {
         let t0 = Date()
         func log(_ m: String) { print(String(format: "[%6.2f] ", Date().timeIntervalSince(t0)) + m); fflush(stdout) }
         var frames = 0
+        s.executor.realClicks = args.flags.contains("real-clicks")
         s.events.log = log
         if cfg.captureEnabled {
             log(capture == .screen
@@ -112,8 +114,11 @@ enum Connect {
         session = s
         s.start()
         let talk = args.flags.contains("talk")
-        if talk { Talk.start(session: s, overlay: overlay, log: log) }
-        if args.flags.contains("ask") { Ask.start(session: s, shortcut: !talk, log: log) }  // with voice, ⌃Space is push to talk
+        if args.flags.contains("ask") {
+            MainActor.assumeIsolated { Ask.start(session: s, overlay: overlay, voice: talk, server: PlusServer(args.options["server"]), log: log) }
+        } else if talk {
+            Talk.start(session: s, overlay: overlay, log: log)
+        }
         // Someone is at the keyboard: ask macOS now for what this run needs. Asking shows the system
         // dialogs, so not on a run that sends no screen.
         if (talk || args.flags.contains("ask")) && s.config.captureEnabled {

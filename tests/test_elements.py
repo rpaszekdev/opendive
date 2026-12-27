@@ -5,6 +5,7 @@ test plays the client.
 """
 
 import asyncio
+import dataclasses
 import json
 from contextlib import asynccontextmanager
 from tempfile import TemporaryDirectory
@@ -212,7 +213,7 @@ def test_risk_question_marks_element_text_as_untrusted():
 
 # ----------------------------------------------------------------- server
 @asynccontextmanager
-async def client(mode="background", target="FixtureApp", decider="local", script=None, monkeypatch=None, modes=None):
+async def client(mode="background", target="FixtureApp", decider="local", script=None, monkeypatch=None, modes=None, capture=None):
     hub = Hub(Config(provider="fake", decider=decider, stt="fake:search"))
     with TemporaryDirectory(dir="/tmp") as tmp:
         path = tmp + "/ws"
@@ -220,6 +221,8 @@ async def client(mode="background", target="FixtureApp", decider="local", script
             create = dict(mode=mode, modes=modes or ["dry-run", "background", "drive", mode])
             if target:
                 create["target_app"] = target
+            if capture:
+                create["capture"] = capture
             await send(ws, "session.create", **create)
             await until(ws, "session.created")
             await ws.send(frame())
@@ -278,9 +281,24 @@ def test_denied_element_text_never_reaches_the_client():
     asyncio.run(run())
 
 
-def test_tables_only_from_a_target_app_client():
+def test_whole_screen_client_sends_the_front_apps_table():
     async def run():
         async with client(target=None) as (ws, s):
+            await send(ws, "ax.elements", **payload(FIELD, SEARCH))
+            await asyncio.sleep(0.05)
+            assert s.elements.latest.table == "t1"
+            work = asyncio.create_task(s.call("act", lines=["press #2"]))
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            assert c["line"] == "press #2" and c["element"] == dict(table="t1", n=2)
+            await send(ws, "computer.command.results", results=[dict(cmd_id=c["cmd_id"], at=1, ok=True)])
+            assert "ok" in (await work)[-1]
+
+    asyncio.run(run())
+
+
+def test_no_tables_in_private_mode_without_an_app():
+    async def run():
+        async with client(target=None, capture="app") as (ws, s):
             await send(ws, "ax.elements", **payload(FIELD))
             err = await until(ws, "error")
             assert s.elements.latest is None and err
@@ -352,3 +370,28 @@ def test_session_table_json_roundtrip():
     raw = json.loads(json.dumps(payload(dict(FIELD, enabled=True, value="Je"), SEARCH)))
     t = parse_table(raw)
     assert isinstance(t, ElementTable) and t.get(1)["value"] == "Je" and "enabled" not in t.get(1)
+
+
+def test_finish_check_sees_a_field_listed_after_many_links():
+    # Chrome listed its address bar as #94; a cut at 40 made step_done refuse a page that was open.
+    links = [dict(n=i, role="AXLink", title=f"Link {i}", x=4, y=10, w=20, h=10) for i in range(1, 94)]
+    bar = dict(n=94, role="AXTextField", title="Address", value="https://www.youtube.com", x=4, y=4, w=80, h=8)
+    text = table(*links, bar).state_text()
+    assert text.startswith('textfield "Address" = "https://www.youtube.com"') and '"Link 93"' in text
+
+
+@pytest.mark.parametrize("truncated", [False, True])
+def test_finish_check_gets_the_screenshot_when_the_table_is_cut(truncated):
+    from test_brain import make
+
+    brain, *_ = make('done "ok"\n')
+    brain.task, brain.elements = "save it", ElementStore()
+    brain.elements.put(dataclasses.replace(table(FIELD, RESULT, seq=5), truncated=truncated))
+    asked = {}
+
+    async def decide(questions, **kw):
+        asked.update(kw)
+
+    brain._decide = decide
+    asyncio.run(brain._done_answers(Frame(jpeg=b"", width=W, height=H, t=0.0, seq=5), "saved"))
+    assert "No search yet" in asked["text"] and bool(asked["images"]) is truncated

@@ -128,7 +128,7 @@ class Config:
     # brain
     max_turns: int = 6
     max_seconds: float = 120.0
-    max_tokens: int = 600
+    max_tokens: int = 2000  # a ceiling, not a cost: a drawing of 25 strokes needs about 1200
     frames_per_turn: int = 1
     app_response_timeout_s: float = 1.5
     coordinate_space: str = "auto"  # how the planner writes X Y: auto (per provider) | pixels | norm1000
@@ -171,6 +171,7 @@ class Config:
     # voice
     stt: str = "openai:gpt-4o-mini-transcribe"
     partial_every_s: float = 1.0
+    tts: str = ""  # e.g. mistral:voxtral-mini-tts-3-0@gb_jane_neutral; "" = the client uses the Mac's own voice
 
     # live mode (README: Live mode)
     live_provider: str = "gemini-live:gemini-4-live"

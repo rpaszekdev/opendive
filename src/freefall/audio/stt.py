@@ -3,6 +3,8 @@
   openai:<model>      OpenAI /v1/audio/transcriptions (e.g. gpt-4o-mini-transcribe)
   groq:<model>        any OpenAI-compatible transcription endpoint via base_urls
   mistral:<model>     Mistral /v1/audio/transcriptions (e.g. voxtral-mini-latest)
+                      an id with "realtime" in it listens while you talk (audio/live_stt.py)
+  deepseek:asr        DeepSeek /v1/tools/asr
   openai-compatible:<model>  a local or self-hosted server; the key is optional
   gemini:<model>      Google Gemini generateContent with inline WAV audio
   fake:<text>         returns fixed text (tests)
@@ -76,6 +78,32 @@ class MistralTranscription(OpenAITranscription):
     extra_fields: dict = {}
 
 
+class DeepSeekTranscription:
+    """DeepSeek's speech endpoint (from upstream Freefall). It has no model field, detects the language
+    itself and takes up to 120 s, which is also the most the session buffers."""
+
+    def __init__(self, api_key: str | None, base_url: str):
+        self.name = "deepseek:asr"
+        self._key = api_key
+        self.base_url = base_url
+        self.last_ms = 0.0
+
+    async def transcribe(self, pcm: bytes, rate: int) -> str:
+        if not self._key:
+            raise RuntimeError(f"no API key for STT {self.name}")
+        t0 = time.perf_counter()
+        resp = await client(self.base_url).post(
+            f"{self.base_url}/v1/tools/asr",
+            headers={"authorization": f"Bearer {self._key}"},
+            files={"file": ("audio.wav", pcm_to_wav(pcm, rate), "audio/wav")},
+            timeout=httpx.Timeout(30.0),
+        )
+        self.last_ms = (time.perf_counter() - t0) * 1000
+        if resp.status_code >= 400:
+            raise RuntimeError(f"STT HTTP {resp.status_code}: {_safe_error_text(resp.content, 200)}")
+        return (resp.json().get("text") or "").strip()
+
+
 class GeminiTranscription:
     _PROMPT = (
         "Transcribe this audio verbatim. Return only the spoken words, "
@@ -146,7 +174,11 @@ def make_stt(spec: str, config: Config) -> STT:
     if vendor in {"openai", "groq", "openai-compatible"}:
         return OpenAITranscription(model, config.api_key(vendor), config.base_url(vendor), vendor)
     if vendor == "mistral":
+        # A live model (audio/live_stt.py) takes no finished recording; this is what stands in when it fails.
+        model = "voxtral-mini-latest" if "realtime" in model else model
         return MistralTranscription(model, config.api_key("mistral"), config.base_url("mistral"), "mistral")
+    if vendor == "deepseek":
+        return DeepSeekTranscription(config.api_key("deepseek"), config.base_url("deepseek"))
     if vendor == "gemini":
         return GeminiTranscription(model, config.api_key("gemini"), config.base_url("gemini"))
     raise ValueError(f"unknown STT {spec!r}")

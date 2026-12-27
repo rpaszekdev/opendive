@@ -81,12 +81,14 @@ SAFE_COMBOS = [
     {"cmd", "l"}, {"cmd", "t"}, {"cmd", "f"}, {"cmd", "c"}, {"cmd", "a"}, {"cmd", "z"},
     {"cmd", "space"}, {"cmd", "tab"}, {"cmd", "shift", "t"}, {"cmd", "r"}, {"cmd", "["}, {"cmd", "]"},
     {"cmd", "="}, {"cmd", "+"}, {"cmd", "-"}, {"shift", "tab"}, {"cmd", "shift", "tab"}, {"control", "tab"},
-    {"control", "shift", "tab"},
+    {"control", "shift", "tab"}, {"cmd", "n"}, {"cmd", "o"}, {"cmd", ","}, {"cmd", "shift", "/"},
 ]
 WINDOWS_SAFE_COMBOS = [
     {"control", key} for key in ("l", "t", "f", "c", "a", "z", "r", "tab", "=", "+", "-")
 ] + [{"shift", "tab"}, {"option", "tab"}, {"control", "shift", "tab"}, {"control", "shift", "t"}]
-CHECK_VERBS = {"click", "double", "drag", "type", "press", "el_press", "el_type", "open"}
+# `open` is not here: bringing up an app or a folder sends, deletes, pays and types nothing. What is done in
+# the app is judged line by line. Asking the model about it cost up to 2.5 s before every app opened.
+CHECK_VERBS = {"click", "double", "drag", "type", "press", "el_press", "el_type"}
 # Element commands are gated like the pixel commands they replace: `press #N`
 # like a click (always risk-checked, with the element's role and name in the
 # question), `type #N "..."` like type (deny rules too). `focus #N` only moves

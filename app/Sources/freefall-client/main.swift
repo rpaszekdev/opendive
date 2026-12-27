@@ -7,8 +7,11 @@ import FreefallCore
 //   freefall-client connect [--brain URL] [--mode background|dry-run|drive|guide] [--target-app NAME] [--capture screen|app]
 //               [--confirmations on|off] [--fps 4] [--text "task"] [--overlay] [--drive-consent] [--once SECONDS]
 //               [--tts system|openai|off] [--talk]     --talk: hold ⌃Space, speak, let go (push to talk)
-//               [--ask]                                --ask: a box at the bottom of the screen to type a request into
+//               [--ask]                                --ask: ⌃Space shows and hides a box for a request (with --talk it listens)
+//               [--real-clicks]                        --real-clicks: where an app takes no background click, click with the real pointer and put it back
 //               [--live [--live-provider gemini-live:gemini-4-live] [--speak]]
+//               [--server URL]                         --server: the OpenDive Plus key server; the box shows what is left
+//   freefall-client setup --server URL                                the first window: key, what it sees, permissions
 //   freefall-client act [--mode ...] [--target-app NAME] LINE...      run lines locally (no brain)
 //   freefall-client ax --app NAME [--depth N]                         print the AX tree
 //   freefall-client locate --app NAME --id IDENT [--in-app-frame] [--rect]   element center (or x y w h) in frame pixels
@@ -25,7 +28,7 @@ struct Args {
 
     init(_ argv: [String]) {
         var i = 0
-        let flagNames: Set<String> = ["overlay", "talk", "ask", "drive-consent", "json", "no-capture", "help", "no-ax", "sheet", "in-app-frame", "full-display", "live", "speak", "rect"]
+        let flagNames: Set<String> = ["overlay", "talk", "ask", "drive-consent", "json", "no-capture", "help", "no-ax", "sheet", "in-app-frame", "full-display", "live", "speak", "rect", "real-clicks"]
         while i < argv.count {
             let a = argv[i]
             if a.hasPrefix("--") {
@@ -59,6 +62,7 @@ struct Args {
 let usage = """
 usage: freefall-client <command> [options]
   connect       stream to a brain and execute its commands
+  setup         the first window: key, what it sees, permissions
   act           run command lines locally, no brain
   ax            print an app's accessibility tree
   locate        print an element's center in frame pixels
@@ -109,7 +113,8 @@ case "act":
     if args.positional.isEmpty { fail("act needs at least one command line") }
     let mode = args.mode()
     if mode == .drive { fail("act refuses drive mode; use the app with explicit consent") }
-    Probe.act(lines: args.positional, mode: mode, app: args.app, preferAX: !args.flags.contains("no-ax"))
+    Probe.act(lines: args.positional, mode: mode, app: args.app, preferAX: !args.flags.contains("no-ax"),
+              realClicks: args.flags.contains("real-clicks"))
 case "hit":
     // freefall-client hit --app NAME X Y (frame pixels): what AX sees at a point.
     guard let app = args.app, args.positional.count == 2, let x = Double(args.positional[0]), let y = Double(args.positional[1]) else {
@@ -136,6 +141,8 @@ case "permissions":
     Doctor.run()
 case "connect":
     Connect.run(args)
+case "setup":
+    MainActor.assumeIsolated { Setup.run(args) }
 case "overlay-demo":
     OverlayDemo.run(args)
 case "play":

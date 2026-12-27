@@ -28,10 +28,15 @@ import Testing
     @Test func elementCommandsAreRefusedOutsideTheTargetApp() {
         let node = AXNode.application(pid: 1)  // launchd: never acted on, only its pid is read
         let snap = ElementSnapshot(role: "AXButton", name: "Send", frame: [0, 0, 10, 10], enabled: true, pid: 1)
-        // No target app: no element command runs, in any mode (Guide refuses it before looking).
+        // No target app: only the process the table was read from (Guide refuses before looking).
+        let other = ElementSnapshot(role: "AXButton", name: "Send", frame: [0, 0, 10, 10], enabled: true, pid: 2)
         for mode in InputMode.allCases {
-            let out = Executor(mode: mode).executeElement(.pressElement(n: 1), node: node, expected: snap, mapping: nil)
-            #expect(!out.ok && out.error == (mode == .guide ? Executor.guideRefusal : "no_target_app") && out.planned.isEmpty)
+            let e = Executor(mode: mode)
+            let out = e.executeElement(.pressElement(n: 1), node: node, expected: other, mapping: nil)
+            #expect(!out.ok && out.error == (mode == .guide ? Executor.guideRefusal : "off_target_element") && e.postedCount == 0)
+            // The right process, but the element is gone: stale, never pressed.
+            let gone = e.executeElement(.pressElement(n: 1), node: node, expected: snap, mapping: nil)
+            #expect(!gone.ok && gone.error == (mode == .guide ? Executor.guideRefusal : "stale_target") && e.postedCount == 0)
         }
         // The element belongs to another process than the target: refused before any AX read or action.
         let finder = Executor(mode: .background, targetApp: "com.apple.finder")
@@ -42,6 +47,29 @@ import Testing
         // Element lines never run through the pixel path.
         let out = Executor(mode: .dryRun).execute(.pressElement(n: 1), mapping: nil)
         #expect(!out.ok && out.error?.hasPrefix("bad_command") == true)
+    }
+
+    @Test func realClicksPutThePointerBackAndStayOnTheirApp() {
+        let poster = RecordingPoster()
+        let e = Executor(mode: .background, poster: poster)
+        e.realClicks = true
+        e.frontmostPID = { 42 }
+        e.windowOwner = { $0.x < 100 ? 42 : 7 }
+        e.pointerLocation = { (x: 5, y: 6) }
+        var back: [CGPoint] = []
+        e.restorePointer = { back.append($0) }
+        let click = [OSEvent(.mouseMove, x: 50, y: 50), OSEvent(.mouseDown, x: 50, y: 50), OSEvent(.mouseUp, x: 50, y: 50)]
+        let out = e.realClick(pid: 42, planned: click, cursor: nil)
+        #expect(out.ok && out.via == "real-click" && back == [CGPoint(x: 5, y: 6)])
+        #expect(poster.log.count == 3 && poster.log.allSatisfy { $0.1 == .system })
+        // A drag that ends on another app's window: nothing is posted.
+        poster.clear()
+        let off = e.realClick(pid: 42, planned: click + [OSEvent(.mouseDrag, x: 150, y: 50)], cursor: nil)
+        #expect(off.error == "off_target_window" && poster.log.isEmpty)
+        // OpenDive's own confirmation is under the point: never clicked.
+        OwnWindows.setTakingClicks([CGRect(x: 40, y: 40, width: 20, height: 20)])
+        defer { OwnWindows.setTakingClicks([]) }
+        #expect(!e.realClick(pid: 42, planned: click, cursor: nil).ok && poster.log.isEmpty)
     }
 
     @Test func driveTypeIntoElementNeverSendsKeysToAnotherApp() {

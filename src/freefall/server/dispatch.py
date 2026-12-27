@@ -18,8 +18,8 @@ def target(cmd, frame):
     if cmd.verb in ELEMENT_REF_VERBS:
         el = cmd.args["element"]
         return dict(x=el["x"] + el["w"] // 2, y=el["y"] + el["h"] // 2, display=frame.meta.get("display", 0))
-    if cmd.verb not in COORD_VERBS:
-        return None
+    if cmd.verb not in COORD_VERBS or cmd.verb == "draw":
+        return None  # a stroke is over the screen, on nothing in particular
     a = cmd.args
     return dict(
         x=a.get("x", a.get("x1")),
@@ -29,6 +29,8 @@ def target(cmd, frame):
 
 
 def stale(cmd, frame, latest, now):
+    if cmd.verb == "inspect":
+        return False  # it asks for the picture as it is now
     if cmd.verb in ELEMENT_REF_VERBS:
         return False  # the client re-reads the element itself before acting
     point = target(cmd, frame)
@@ -136,7 +138,7 @@ class WireSink(Executor):
             # The brain refuses these first; this holds even if a caller skips it.
             return ExecResult(cmd, error="guide_mode: Guide never acts")
         if cmd.verb == "say":
-            await s.emit("say", text=cmd.args["text"])
+            await s.say(cmd.args["text"])
         if cmd.verb in ("task", "note"):
             await s.publish_tasks()
         if s.local:
@@ -192,10 +194,10 @@ class SessionBrain(Brain):
         return name if isinstance(name, str) else None
 
     async def _dispatch(self, cmd, timing, frame, assessment=None):
-        if cmd.verb in ("point", "expect") or self.refuses(cmd):
+        if cmd.verb in ("point", "expect") or self.refuses(cmd) or self.is_local(cmd):
             # Not sent to the client: the pointer lane returns lines, and each
             # one comes back through this method (cmd id, gate, client ack).
-            # `expect` is checked here, against the element tables.
+            # `expect` is checked here, against the element tables, and a local line needs no client.
             # Guide mode refuses acting lines before they get a command id.
             return await Brain._dispatch(self, cmd, timing, frame, assessment)
         s = self.executor.s

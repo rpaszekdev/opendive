@@ -653,6 +653,7 @@ extension Step {
         case .arrow: return "Drew an arrow"
         case .highlight: return "Highlighted"
         case .clearInk: return "Cleared the drawings"
+        case .draw: return "Drew on the screen"
         default: return line
         }
     }

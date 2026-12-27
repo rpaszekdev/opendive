@@ -296,3 +296,19 @@ def test_a_question_after_some_work_still_hands_over():
                                  dry_run=False, app_response_timeout_s=0.01)
     result = asyncio.run(brain.run("open the result"))
     assert result.status == "asked" and result.turns == 2 and len(provider.calls) == 2
+
+
+def test_answer_by_drawing_is_done_without_a_screen_check():
+    # Drawings are not in the screenshots: step_done could only say no, and the model would draw again.
+    brain, provider, backend, decider = make(
+        'point 10 10 "Apple menu"\ncircle 10 10 8\ndone "shown"\n',
+        decider=FakeDecider({"risk": 0, "step_done": 0.0}), dry_run=False)
+    result = asyncio.run(brain.run("show me the Apple menu"))
+    assert result.status == "done" and result.summary == "shown"
+    assert len(provider.calls) == 1 and not clicks(backend)
+
+
+def test_a_drawing_does_not_excuse_an_action_from_the_check():
+    brain, *_ = make('click 10 10\ncircle 10 10 8\ndone "saved"\n', decider=FakeDecider({"risk": 0, "step_done": 0.0}),
+                     dry_run=False, max_turns=1, app_response_timeout_s=0.01)
+    assert asyncio.run(brain.run("save it")).status == "unverified"

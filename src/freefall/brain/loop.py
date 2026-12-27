@@ -20,7 +20,7 @@ from ..act.executor import ExecResult
 from ..act.mapping import Mapping
 from ..clock import ActionTiming, SessionClock
 from ..commands import (
-    ELEMENT_VERBS, GUIDE_VERBS, MAX_LABEL_CHARS, MUTATING, NAMED_VERBS, NORM1000, Command, LineParser, Rejected,
+    ELEMENT_VERBS, GUIDE_VERBS, MAX_LABEL_CHARS, MUTATING, NAMED_VERBS, NORM1000, SHOW_VERBS, Command, LineParser, Rejected,
     coordinate_space, element_name, parse_line, quote,
 )
 from ..decide import base as dq
@@ -77,6 +77,10 @@ class BrainConfig:
     # step, a reply without commands, or an `inspect` line.
     text_first: bool = True
     text_first_min_elements: int = 8
+    # A wait the model puts after its own step (up to this long) is only for the screen to come up: it ends
+    # when the screen has been still for `still_s`. Longer ones run in full.
+    screen_wait_ms: int = 2000
+    still_s: float = 0.35
     # A passing `expect` after the last action verifies `done` locally,
     # without a decider call.
     trust_expect: bool = True
@@ -360,6 +364,43 @@ class Brain(Program):
         return Command("el_point", {"el": n, "element": el, "table": table.table, "label": label}, line, cmd.index,
                        source=cmd.as_written)
 
+    def is_local(self, cmd: Command) -> bool:
+        """A line that needs no trip to the app: a wait for the screen after a step, or opening once more the
+        app this run opened and that is still in front."""
+        if self.cfg.dry_run:
+            return False
+        if cmd.verb == "wait":
+            return self._last_dispatch_t is not None and cmd.args["ms"] <= self.cfg.screen_wait_ms
+        if cmd.verb == "open" and self._opened is not None:
+            name = cmd.args["text"].strip().lower()
+            return name == self._opened.strip().lower() == (self.frontmost_app() or "").strip().lower()
+        return False
+
+    async def _run_local(self, cmd: Command, timing: ActionTiming) -> None:
+        timing.extra["verdict"] = "allow"
+        timing.extra["ran"] = False  # the client never saw this line
+        if cmd.verb == "wait":
+            await self._wait_still(cmd.args["ms"] / 1000)
+            self.confirmed.append(f"{cmd.as_written} (ok)")
+        else:
+            self.confirmed.append(f"{cmd.as_written} (already open and in front)")
+            self.feedback.append(f"{cmd.as_written}: it is already open and in front, opening it again does nothing. "
+                                 "Go on with the next step in it.")
+        timing.dispatched_t = self.clock.now()
+        self._finish_timing(timing)
+
+    async def _wait_still(self, seconds: float) -> None:
+        """Until the screen has reacted to the last step and then been still for a moment; `seconds` at most."""
+        end = self.clock.now() + seconds
+        since = self._last_dispatch_t
+        limit = seconds
+        while limit > 0:
+            f = await self.ring.wait_change_after(since, limit)
+            if f is None:
+                return
+            since = f.t
+            limit = min(self.cfg.still_s, end - self.clock.now())
+
     async def _dispatch(self, cmd: Command, timing: ActionTiming, frame: Frame, assessment: asyncio.Task | None = None) -> None:
         if self.killswitch.stopped or self.interrupted.is_set():
             why = "an earlier line failed" if self._replan_note else "interrupted"
@@ -383,6 +424,9 @@ class Brain(Program):
         if cmd.verb == "expect":
             await self._expect(cmd, timing, frame)
             return
+        if self.is_local(cmd):
+            await self._run_local(cmd, timing)
+            return
         if cmd.verb in NAMED_VERBS:
             bound = await self._bind(cmd, timing, frame)
             if bound is None:
@@ -398,7 +442,7 @@ class Brain(Program):
             self.print(f'say: "{cmd.args["text"]}"')
             self.said.append(cmd.args["text"])
         elif cmd.verb == "inspect":
-            self._inspect(cmd, frame)
+            self._inspect(cmd, self.ring.newest() or frame)
         elif cmd.verb == "done":
             self._done_summary = cmd.args["text"] or "done"
 
@@ -556,6 +600,10 @@ class Brain(Program):
         from PIL import Image
 
         a = cmd.args
+        if a["w"] * a["h"] >= 0.7 * frame.width * frame.height:
+            self._need_image = True  # the whole screen: the next turn's screenshot is that, no second copy of it
+            self.feedback.append("inspect: the screenshot is attached")
+            return
         try:
             img = Image.open(BytesIO(frame.jpeg))
             box = (max(0, a["x"]), max(0, a["y"]), min(frame.width, a["x"] + a["w"]), min(frame.height, a["y"] + a["h"]))
@@ -869,7 +917,9 @@ class Brain(Program):
         """Ask step_done. With the app's own text for this frame the question
         goes out as text, without the screenshot."""
         state = await self._app_state(frame)
-        text_only = bool(state) and self.cfg.text_first
+        table = self.elements.for_frame(frame.width, frame.height) if state else None
+        # A truncated table may have left out the very thing that changed: show the screen too.
+        text_only = table is not None and not table.truncated and self.cfg.text_first
         return await self._decide(
             [dq.step_done(screenshot=not text_only)],
             text=f"Task: {self.task}\nExpected effect: {expected}" + state,
@@ -1028,6 +1078,12 @@ class Brain(Program):
                 # answers with a new request.
                 result.status, result.summary = "asked", self.said[-1]
                 self._log("asked", turn=turn, said=self.said[-1])
+                break
+            only_showed = self._turn_verbs <= SHOW_VERBS | {"say", "note", "task", "wait"} and self._last_dispatch_t is None
+            if self._turn_verbs & SHOW_VERBS and not self._turn_mutated and (self._done_summary is not None or only_showed):
+                # Answered by drawing. Drawings are left out of the screenshots, so no check could ever see
+                # them: asking, or another turn, would only make the model draw the same thing again.
+                result.status, result.summary = "done", self._done_summary or " ".join(self.said[-2:]) or "shown"
                 break
             if self._done_summary is not None:
                 summary = self._done_summary

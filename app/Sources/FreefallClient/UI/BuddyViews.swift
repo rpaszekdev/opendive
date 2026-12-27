@@ -248,17 +248,18 @@ struct PillTextButton: ButtonStyle {
 
 /// Rounded bubble with a tail toward the buddy.
 public struct BubbleShape: Shape {
-    public var tailOnLeft: Bool
+    /// The side the tail is on; nil has none.
+    public var tail: HorizontalEdge?
     public func path(in r: CGRect) -> Path {
-        let tail: CGFloat = 8
-        let rect = CGRect(x: tailOnLeft ? r.minX + tail : r.minX, y: r.minY, width: r.width - tail, height: r.height)
+        let length: CGFloat = tail == nil ? 0 : 8
+        let rect = CGRect(x: tail == .leading ? r.minX + length : r.minX, y: r.minY, width: r.width - length, height: r.height)
         var p = Path(roundedRect: rect, cornerRadius: min(Theme.Radius.bubble, rect.height / 2), style: .continuous)
         let cy = r.midY
-        if tailOnLeft {
+        if tail == .leading {
             p.move(to: CGPoint(x: rect.minX + 1, y: cy - 5))
             p.addQuadCurve(to: CGPoint(x: r.minX, y: cy), control: CGPoint(x: rect.minX - 2, y: cy - 1))
             p.addQuadCurve(to: CGPoint(x: rect.minX + 1, y: cy + 5), control: CGPoint(x: rect.minX - 2, y: cy + 1))
-        } else {
+        } else if tail == .trailing {
             p.move(to: CGPoint(x: rect.maxX - 1, y: cy - 5))
             p.addQuadCurve(to: CGPoint(x: r.maxX, y: cy), control: CGPoint(x: rect.maxX + 2, y: cy - 1))
             p.addQuadCurve(to: CGPoint(x: rect.maxX - 1, y: cy + 5), control: CGPoint(x: rect.maxX + 2, y: cy + 1))
@@ -270,12 +271,15 @@ public struct BubbleShape: Shape {
 public struct SpeechBubble: View {
     public let bubble: BuddyModel.Bubble
     public let time: Double
-    public let tailOnLeft: Bool
+    public let tail: HorizontalEdge?
 
     public var body: some View {
         let shown = String(bubble.text.prefix(bubble.visible(at: time)))
         HStack(spacing: 1) {
-            Text(shown)
+            ZStack(alignment: .topLeading) {
+                if tail == nil { Text(bubble.text).hidden() }  // as wide as it will get, so it does not grow while it types
+                Text(shown)
+            }
                 .font(Theme.Typography.bubble)
                 .foregroundStyle(bubble.style == .transcript ? Theme.Palette.ink2 : Theme.Palette.ink)
             if bubble.style == .transcript {
@@ -284,12 +288,12 @@ public struct SpeechBubble: View {
             }
         }
         .lineLimit(4)
-        .frame(maxWidth: 240 - 24, alignment: .leading)
+        .frame(maxWidth: tail == nil ? nil : 240 - 24, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .padding(.vertical, 9)
-        .padding(.leading, 12 + (tailOnLeft ? 8 : 0))
-        .padding(.trailing, 12 + (tailOnLeft ? 0 : 8))
-        .overlaySurface(BubbleShape(tailOnLeft: tailOnLeft))
+        .padding(.leading, 12 + (tail == .leading ? 8 : 0))
+        .padding(.trailing, 12 + (tail == .trailing ? 8 : 0))
+        .overlaySurface(BubbleShape(tail: tail))
         .opacity(bubble.opacity(at: time))
         .offset(y: -4 * (1 - bubble.opacity(at: time)))
         .accessibilityHidden(true)

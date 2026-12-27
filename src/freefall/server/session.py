@@ -13,7 +13,9 @@ from io import BytesIO
 from PIL import Image
 
 from .. import instant
+from ..audio.live_stt import make_live_stt
 from ..audio.stt import make_stt
+from ..audio.tts import make_tts
 from ..brain import BrainConfig
 from ..brain.loop import NO_FRAMES
 from ..commands import PIXELS
@@ -58,6 +60,16 @@ def _point(value):
     return {"x": float(x), "y": float(y)}
 
 
+class Hearing:
+    """One spoken request on its way through a live speech model."""
+
+    def __init__(self):
+        self.chunks = asyncio.Queue()
+        self.taken = False  # the request is understood: audio still coming in is not part of it
+        self.failed = False  # the live model broke off
+        self.recording = None  # all of the audio, once the client has closed the microphone
+
+
 class Session:
     def __init__(self, cfg, ws=None):
         self.ws = ws
@@ -74,6 +86,10 @@ class Session:
         self.serial = 0
         self.pending = {}
         self.audio = bytearray()
+        self.ear = None  # Hearing: the request being spoken, with a live speech model
+        self.tts = make_tts(cfg.tts, cfg)
+        self.lines = asyncio.Queue()  # `say` lines waiting to be spoken
+        self.speech = None
         self.job = None
         self.current = None
         self.stopping = False
@@ -220,10 +236,13 @@ class Session:
             self.live.feed_audio(payload)
             return
         if kind == 2:
+            if self.ear is not None and self.ear.taken:
+                return
             if len(payload) % 2 or len(self.audio) + len(payload) > 24000 * 2 * 120:
                 self.audio.clear()
                 raise ValueError("invalid or oversized PCM16")
             self.audio.extend(payload)
+            self.hear(payload)
             return
         if kind != 1 or (self.ring.newest() and seq <= self.ring.seq):
             raise ValueError("invalid frame kind or sequence")
@@ -276,9 +295,77 @@ class Session:
         self.last_error = redact(f"{what}: {why}")[:300]
         log.warning("%s", self.last_error)
 
+    def hear(self, payload):
+        """With a live speech model, audio goes to it as it arrives (without one: nothing to do yet)."""
+        if self.ear is None:
+            live = make_live_stt(self.cfg.stt, self.cfg)
+            if live is None:
+                return
+            self.hush()
+            self.ear = Hearing()
+            self.transcription = asyncio.create_task(self.listen_live(live, self.ear))
+        self.ear.chunks.put_nowait(payload)
+
+    async def listen_live(self, live, ear):
+        async def show(text):
+            await self.emit("live.transcript", role="user", text=text, final=False)
+
+        try:
+            text = await live.run(ear.chunks, show)
+        except Exception as exc:
+            self.failed("live speech", exc)
+            ear.failed = True
+            if ear.recording is not None:  # already over: send it whole. Else input.audio.end will.
+                await self.listen(ear.recording)
+            return
+        ear.taken = True
+        self.audio.clear()
+        await self.emit("live.transcript", role="user", text=text, final=True)
+        if ear.recording is None:
+            self.request_pointer = _point(self.state.get("pointer"))
+        await self.take(text)
+
+    async def say(self, text):
+        """A line for the user. With a cloud voice it is spoken here and streamed to the client."""
+        if self.tts is None or "voice.out" not in self.capabilities or self.live is not None:
+            await self.emit("say", text=text)
+            return
+        await self.emit("say", text=text, voiced=True)
+        self.lines.put_nowait(text)
+        if self.speech is None or self.speech.done():
+            self.speech = asyncio.create_task(self.speak())
+
+    async def speak(self):
+        while not self.lines.empty():
+            text, started = self.lines.get_nowait(), False
+            try:
+                async for pcm in self.tts.stream(text):
+                    started = True
+                    await self.emit_media(3, pcm)
+            except Exception as exc:
+                self.failed("voice", exc)
+                if not started:
+                    await self.emit("voice.failed", text=text)  # the client says it with the Mac's own voice
+
+    def hush(self):
+        """Stop talking: the user has something to say, or asked for something else."""
+        self.lines = asyncio.Queue()
+        if self.speech is not None:
+            self.speech.cancel()
+            self.speech = None
+
     async def listen(self, pcm):
         try:
             text = (await make_stt(self.cfg.stt, self.cfg).transcribe(pcm, 24000)).strip()
+        except Exception as exc:
+            self.failed("spoken request", exc)
+            await self.emit("error", code="audio", message="Cannot transcribe or start task")
+            return
+        await self.take(text)
+
+    async def take(self, text):
+        """Start what was heard."""
+        try:
             if not text:
                 # Silence, or a tap on the talk key. Say so: the client shows "Thinking" until it hears back.
                 await self.emit("error", code="audio", message="Did not catch that")
@@ -314,7 +401,22 @@ class Session:
                                 if k in d
                             }
                         )
+            case "input.audio.cancel":
+                # The microphone went off without a request, or after the live model had taken it.
+                ear, self.ear = self.ear, None
+                self.audio.clear()
+                if ear is not None and not ear.taken and not self.transcription.done():
+                    self.transcription.cancel()
             case "input.audio.end":
+                ear, self.ear = self.ear, None
+                if ear is not None and ear.taken:
+                    return
+                if ear is not None and not ear.failed:
+                    self.request_pointer = _point(d.get("pointer"))
+                    ear.recording = bytes(self.audio)
+                    self.audio.clear()
+                    ear.chunks.put_nowait(None)
+                    return
                 if (
                     not self.audio
                     or self.transcription
@@ -358,10 +460,8 @@ class Session:
             case "ax.result":
                 self.resolve(d["query_id"], d)
             case "ax.elements":
-                # Only from a client bound to one target app: its tables hold
-                # that app's elements and nothing else (PROTOCOL.md).
-                if not self.target_app or self.local:
-                    raise ValueError("element tables need a client with a target app")
+                if not self.takes_elements:
+                    raise ValueError("element tables need a client that shares its screen or a target app")
                 self.elements.receive(d)
             case "task.activate" | "task.dismiss" | "task.finish":
                 key = int(d["task_id"])
@@ -398,6 +498,13 @@ class Session:
     async def publish_tasks(self):
         for t in self.tasks.list():
             await self.emit("task.updated", **self.describe(t))
+
+    @property
+    def takes_elements(self):
+        """Element tables from a remote client: its target app's or, when the
+        whole screen is shared, the frontmost app's. Never in Private mode
+        without an app: that client shares nothing."""
+        return not self.local and (bool(self.target_app) or self.capture_mode == "screen")
 
     @property
     def private_capture(self):
@@ -438,7 +545,7 @@ class Session:
             gate=WireGate(self, decision),
             printer=lambda _: None,
             pointer=None if guide else self.pointer(),  # the pointer lane clicks: never in Guide
-            elements=self.elements if self.target_app and not self.local else None,
+            elements=self.elements if self.takes_elements else None,
             skills=self.skills if planning else None,  # a task, not lines the owner sent
             skill_app=self.target_app or "",
             telemetry=self.telemetry,
@@ -480,6 +587,7 @@ class Session:
         self.idle()
         if not text.strip():
             raise ValueError("empty task")
+        self.hush()
         self.validate_mode(mode or self.mode)
         # Instant commands ("scroll down", "next tab", ...) run without a model.
         # A task re-activated from the list or sent to a named provider is
@@ -631,7 +739,7 @@ class Session:
                 grounder = None
         ax = self.ax_query if "ax.query" in self.capabilities else None
         decider = get_decider(cfg.decider, cfg)
-        elements = self.elements if self.target_app and not self.local else None
+        elements = self.elements if self.takes_elements else None
         resolver = Resolver(ax, grounder, self.ring.newest, chooser=decider, elements=elements)
         agent = LiveAgent(self, backend, resolver, decider)
         try:
@@ -702,6 +810,9 @@ class Session:
     async def stop(self, notify=True):
         self.stopping = True
         self.audio.clear()
+        if self.ear is not None and not self.ear.taken:
+            self.ear = None
+        self.hush()
         if self.live is not None:
             self.live.cancel_tools()
         self.fresh_after = self.clock.now()
