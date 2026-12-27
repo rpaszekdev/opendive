@@ -7,6 +7,9 @@
 export const PRICE_LINE =
   'Free app. You pay only your model provider, or nothing with a local model (Ollama, LM Studio).';
 
+/** OpenDive Plus. The key server holds the real limits: supabase/migrations (cap_micro). */
+export const PLUS = { price: '$3.99', requests: 300, freeRequests: 20 } as const;
+
 export interface Mode {
   readonly id: string;
   readonly name: string;

@@ -3,7 +3,7 @@
  * These guard the SEO base on every page, however many pages are added.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CTA_HREF, OG_IMAGE_PATH, REPO_URL, SITE_URL } from '../../src/config';
+import { ACCOUNT_PATH, CTA_HREF, OG_IMAGE_PATH, PRICING_PATH, REPO_URL, SITE_URL } from '../../src/config';
 import { CLUSTER_IDS } from '../../src/data/clusters';
 import { DESCRIPTION_MAX, TITLE_MAX } from '../../src/lib/page-schema';
 import {
@@ -112,7 +112,7 @@ describe('every page', () => {
   it('links only to pages that were built', () => {
     for (const { path, html } of pages) {
       for (const href of internalLinks(html)) {
-        expect(files.has(href), `${path} links to ${href}`).toBe(true);
+        expect(files.has(href.split('?')[0]), `${path} links to ${href}`).toBe(true);
       }
     }
   });
@@ -177,8 +177,9 @@ describe('home page', () => {
 
   it('makes no claim about a default model or a cost per task', () => {
     for (const { path, html } of pages) {
-      // An article may name DeepSeek as one model among others. The site's own pages do not name it at all.
-      if (!CONTENT_PAGE.test(path)) expect(html, path).not.toMatch(/deepseek/i);
+      // An article may name DeepSeek as one model among others. Of the site's own pages only pricing does:
+      // it has to say where the screen goes on our requests.
+      if (!CONTENT_PAGE.test(path) && path !== PRICING_PATH) expect(html, path).not.toMatch(/deepseek/i);
       expect(html, path).not.toMatch(DEFAULT_MODEL_CLAIM);
       expect(html, path).not.toMatch(COST_CLAIM);
     }
@@ -273,8 +274,8 @@ describe('drafts, hubs and the sitemap', () => {
     const noindex = new Set(pages.filter((candidate) => isNoindex(candidate.html)).map((candidate) => candidate.path));
     const hubs = new Set(CLUSTER_IDS.map((cluster) => `/${cluster}/`));
     for (const { path, html } of pages.filter((candidate) => !isNoindex(candidate.html))) {
-      // Hubs are linked from the footer even while they are still empty.
-      const bad = internalLinks(html).filter((href) => noindex.has(href) && !hubs.has(href));
+      // Hubs are linked from the footer even while they are still empty, and the account page is for people, not for search.
+      const bad = internalLinks(html).filter((href) => noindex.has(href) && !hubs.has(href) && href !== ACCOUNT_PATH);
       expect(bad, `${path} links to noindex pages`).toEqual([]);
     }
   });

@@ -1,0 +1,47 @@
+---
+/** /pricing/: free requests, Plus, or your own key. */
+import { ACCOUNT_PATH, APP_NAME, DOWNLOAD_PATH, LICENSE_NAME, PRICING_PATH } from '../config';
+import { PLUS } from '../data/product';
+import Base from '../layouts/Base.astro';
+import '../styles/article.css';
+import '../styles/plus.css';
+
+const TITLE = `${APP_NAME} pricing: free, or ${PLUS.price} a month`;
+const DESCRIPTION = `${APP_NAME} is free with your own model key. Without one: ${PLUS.freeRequests} free requests, then Plus for ${PLUS.price} a month, about ${PLUS.requests} requests.`;
+---
+
+<Base title={TITLE} description={DESCRIPTION} path={PRICING_PATH}>
+  <div class="paper-sky" aria-hidden="true"></div>
+  <section class="plus">
+    <h1>Pay for requests, <em>not for the app</em></h1>
+    <p class="lead">{APP_NAME} is open source ({LICENSE_NAME}) and does the same in every plan. You choose who runs the model for you.</p>
+    <div class="plans">
+      <article class="sheet">
+        <h2>Try it</h2>
+        <p class="price">$0</p>
+        <p><b>{PLUS.freeRequests} requests</b>, once. An email address, no card.</p>
+        <a class="btn cloud-btn" href={ACCOUNT_PATH} data-plan="free">Start free</a>
+      </article>
+      <article class="sheet main">
+        <h2>Plus</h2>
+        <p class="price">{PLUS.price} <span>a month</span></p>
+        <p><b>About {PLUS.requests} requests</b> a month. Voice included. Cancel any time.</p>
+        <a class="btn sunny" href={`${ACCOUNT_PATH}?plan=plus`} data-plan="plus">Get Plus</a>
+      </article>
+      <article class="sheet">
+        <h2>Your own key</h2>
+        <p class="price">$0</p>
+        <p><b>No limit from us</b> and no account. You pay your model provider, or run a local model.</p>
+        <a class="btn cloud-btn" href={DOWNLOAD_PATH} data-plan="own-key">Install it</a>
+      </article>
+    </div>
+    <dl class="fine">
+      <dt>What is one request?</dt>
+      <dd>One thing you ask for, such as “draw a cat” or “open Notes and write a list”. Long tasks count as more than one, which is why Plus says “about”.</dd>
+      <dt>What happens at the limit?</dt>
+      <dd>It stops until your plan renews. You never pay more than the plan costs.</dd>
+      <dt>Where does my screen go?</dt>
+      <dd>With your own key: straight to the provider you picked. With our requests: through our server to DeepSeek. We pass it on and do not store it.</dd>
+    </dl>
+  </section>
+</Base>

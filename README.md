@@ -282,7 +282,7 @@ A local model keeps it all on your Mac. Settings > Privacy switches between the 
 - **Esc twice stops everything.** Held keys are released. `--live` refuses to start if it cannot listen for this.
 - **Your input wins.** In the CLI and in Drive and Dry-run, moving the mouse or typing stops the agent. In Background you keep working in other apps. With a gamepad, head pointer or other assistive pointer, set Settings > Safety > Pointer tolerance to Assistive: drift no longer counts as taking over, while a deliberate move, click or key still does.
 - **Passwords stay out.** Password and secure field values are never read or sent.
-- **No telemetry.** Timing logs stay on your machine under `runs/`. Frames go only to the providers you choose.
+- **No telemetry.** Timing logs stay on your machine under `runs/`. Frames go only to the providers you choose. With an OpenDive key (free requests or Plus) they pass through opendive.sh to DeepSeek and are not stored there.
 - **MCP stays local.** HTTP binds to `127.0.0.1` and requires a bearer token. Anyone with the token can use the brain and see screen images.
 
 Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).

@@ -1,0 +1,77 @@
+---
+/** /account/: sign in, the licence key, what is left, and Stripe. The states are shown by scripts/account.ts. */
+import { ACCOUNT_PATH, APP_NAME, CTA_HREF, DOWNLOAD_PATH } from '../config';
+import { PLUS } from '../data/product';
+import Base from '../layouts/Base.astro';
+import '../styles/article.css';
+import '../styles/plus.css';
+
+const TITLE = `Your account | ${APP_NAME}`;
+const DESCRIPTION = `Sign in to ${APP_NAME} with an email link: get your key, see how many requests are left, and manage your plan.`;
+// The sign-in link comes back with tokens after the #. Taken out of the address here, before any
+// analytics script can send that address on.
+const takeTokens = `if(/access_token=|error=/.test(location.hash)){sessionStorage.setItem('opendive.link',location.hash.slice(1));history.replaceState(null,'',location.pathname+location.search)}`;
+---
+
+<Base title={TITLE} description={DESCRIPTION} path={ACCOUNT_PATH} noindex>
+  <script is:inline slot="head" set:html={takeTokens} />
+  <div class="paper-sky" aria-hidden="true"></div>
+  <section class="plus account">
+    <h1>Your {APP_NAME} account</h1>
+    <p id="notice" class="notice" role="status" hidden></p>
+
+    <div data-state="loading" class="sheet"><p>One moment…</p></div>
+    <div data-state="failed" class="sheet" hidden><p>Your account did not load.</p></div>
+    <div data-state="closed" class="sheet" hidden>
+      <h2>Accounts open soon</h2>
+      <p>Until then {APP_NAME} works with your own model key. <a href={DOWNLOAD_PATH}>Install it</a></p>
+    </div>
+
+    <form data-state="signin" id="signin" class="sheet" hidden>
+      <h2 id="offer">Start with {PLUS.freeRequests} free requests</h2>
+      <p>No password: we send you a link.</p>
+      <label for="address">Email</label>
+      <div class="row">
+        <input id="address" type="email" autocomplete="email" required placeholder="you@example.com" class="ph-no-capture" />
+        <button class="btn sunny" type="submit">Send my link</button>
+      </div>
+    </form>
+
+    <div data-state="sent" class="sheet" hidden>
+      <h2>Check your email</h2>
+      <p>We sent a link to <b id="sent-to" class="ph-no-capture"></b>. It works once, for one hour.</p>
+      <div class="row">
+        <button class="btn cloud-btn" id="again" type="button">Send it again</button>
+        <button class="link" id="other" type="button">Use another address</button>
+      </div>
+    </div>
+
+    <div data-state="account" hidden>
+      <ol class="sheet todo">
+        <li><h2>Install {APP_NAME}</h2><a class="btn cloud-btn" href={CTA_HREF} rel="noopener">See the install steps</a></li>
+        <li>
+          <h2><label for="licence">Copy your key</label></h2>
+          <div class="row ph-no-capture">
+            <input id="licence" readonly spellcheck="false" />
+            <button class="btn sunny" id="copy" type="button">Copy</button>
+          </div>
+        </li>
+        <li><h2>Paste it into {APP_NAME}</h2><p>It asks for the key the first time it opens.</p></li>
+      </ol>
+      <div class="sheet use">
+        <p class="count"><b id="left"></b> <span id="of"></span></p>
+        <progress id="bar" aria-label="Requests left"></progress>
+        <div class="row">
+          <p><span class="badge" id="plan"></span> <span id="when"></span></p>
+          <button class="btn sunny" id="upgrade" type="button">Get Plus, {PLUS.price} a month</button>
+          <button class="btn cloud-btn" id="manage" type="button" hidden>Manage or cancel</button>
+        </div>
+      </div>
+      <p class="who">Signed in as <span id="email" class="ph-no-capture"></span>. <button class="link" id="signout" type="button">Sign out</button></p>
+    </div>
+  </section>
+</Base>
+
+<script>
+  import '../scripts/account';
+</script>

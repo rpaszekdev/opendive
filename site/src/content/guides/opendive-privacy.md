@@ -22,7 +22,7 @@ related:
 repo: guides/guides/opendive-privacy.md
 ---
 
-OpenDive sends your screen frames, your task and some accessibility text to the model you pick, once per planning turn. It has no telemetry and no OpenDive server. With a local model such as Ollama or LM Studio, the screen data stays on your Mac. Password field values are never read.
+OpenDive sends your screen frames, your task and some accessibility text to the model you pick, once per planning turn. The app has no telemetry. With your own key there is no OpenDive server in between; with an OpenDive key ([free requests or Plus](/pricing/)) they pass through our server to DeepSeek, and we do not store them. With a local model such as Ollama or LM Studio, the screen data stays on your Mac. Password field values are never read.
 
 ## What does OpenDive send?
 

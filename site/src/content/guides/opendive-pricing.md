@@ -1,6 +1,6 @@
 ---
 title: "OpenDive Pricing: Free, You Pay Only the Model"
-description: "OpenDive costs nothing: the code is MIT and there is no subscription. You pay only your model provider, or nothing with a local model through Ollama."
+description: "The OpenDive app is free (MIT). Pay your own model provider, nothing with a local model, or take Plus for $3.99 a month if you have no key."
 query: "opendive cost"
 updated: 2026-12-15
 faq:
@@ -21,7 +21,7 @@ related:
 repo: guides/guides/opendive-pricing.md
 ---
 
-OpenDive is free. The code is MIT licensed, there is no subscription, and you pay only the model provider you choose. With a local model through Ollama or LM Studio, the model fee is zero. With a ChatGPT plan through the Codex CLI, you use a plan you already have.
+The OpenDive app is free. The code is MIT licensed, and with your own key you pay only the model provider you choose. With a local model through Ollama or LM Studio, the model fee is zero. With a ChatGPT plan through the Codex CLI, you use a plan you already have. If you have no key at all, [OpenDive Plus](/pricing/) runs the model for you: 20 requests free, then $3.99 a month for about 300.
 
 ## How much does OpenDive cost?
 

@@ -42,6 +42,10 @@ export const UPSTREAM = {
 /** Oldest supported macOS, as the README states it. */
 export const MIN_MACOS = 'macOS 14';
 
+/** The paid plan: what it costs, and the page with the licence key. */
+export const PRICING_PATH = '/pricing/';
+export const ACCOUNT_PATH = '/account/';
+
 /** The on-site install page. */
 export const DOWNLOAD_PATH = '/download/';
 
