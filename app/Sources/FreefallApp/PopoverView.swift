@@ -133,7 +133,7 @@ struct PopoverView: View {
         .accessibilityLabel("Talk shortcut: \(Freefall.talkShortcutWords), from any app")
     }
 
-    /// Live: always-on voice + screen session (README: Live mode).
+    /// Live: always-on voice + screen session (MANUAL: Live mode).
     var liveToggle: some View {
         HStack(spacing: 8) {
             Circle().fill(state.live ? P.canopy : P.ink3).frame(width: 6, height: 6)

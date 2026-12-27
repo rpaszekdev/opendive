@@ -133,7 +133,7 @@ class Config:
     app_response_timeout_s: float = 1.5
     coordinate_space: str = "auto"  # how the planner writes X Y: auto (per provider) | pixels | norm1000
     # Lines that name their target (press "Send", expect "Sent"); they need a
-    # client that sends element tables (README: accessibility elements).
+    # client that sends element tables (MANUAL: accessibility elements).
     bind_timeout_s: float = 2.0  # how long a name may take to appear before its step fails
     settle_s: float = 0.4  # after a press: wait this long for the table of the screen that followed
     text_first: bool = True  # no screenshot in a request when the element table describes the screen
@@ -173,7 +173,7 @@ class Config:
     partial_every_s: float = 1.0
     tts: str = ""  # e.g. mistral:voxtral-mini-tts-3-0@gb_jane_neutral; "" = the client uses the Mac's own voice
 
-    # live mode (README: Live mode)
+    # live mode (MANUAL: Live mode)
     live_provider: str = "gemini-live:gemini-4-live"
     grounder: str = "gemini-computer-use:gemini-3.5-flash-lite"  # "" = AX only
     live_silence_ms: int = 300  # end-of-speech silence before the live model answers

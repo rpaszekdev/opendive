@@ -128,7 +128,7 @@ public struct SessionCreate: Codable, Equatable, Sendable {
     }
 }
 
-// MARK: - Live mode (README: Live mode)
+// MARK: - Live mode (MANUAL: Live mode)
 
 /// Live backends the app may start. Untested ones (the Qwen Omni stub) and
 /// the offline fake stay reachable from `freefall-client` for development only.
